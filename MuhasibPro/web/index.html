@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MuhasibPro — Muhasibat və Maliyyə</title>
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ffcc00'/><text x='16' y='23' font-size='19' text-anchor='middle' font-family='Arial' font-weight='bold' fill='%23222'>M</text></svg>">
+</head>
+<body>
+<div id="topbar">
+  <div class="brand">
+    <span class="logo">M</span>
+    <span class="appname">MuhasibPro</span>
+    <span class="apptag">muhasibat və maliyyə</span>
+  </div>
+  <div class="topctl">
+    <label>Təşkilat:
+      <select id="orgSelect"></select>
+    </label>
+    <label>Dövr:
+      <input type="date" id="dateFrom"> —
+      <input type="date" id="dateTo">
+      <button class="mini" id="periodMonth" title="Cari ay">Ay</button>
+      <button class="mini" id="periodYear" title="Cari il">İl</button>
+    </label>
+    <button class="btn" id="btnRefresh" title="Yenilə">⟳</button>
+  </div>
+</div>
+
+<div id="layout">
+  <nav id="sidebar">
+    <input type="search" id="navSearch" placeholder="Axtar...">
+    <div id="navTree"></div>
+    <div class="sidefoot">
+      <button class="btn small" id="btnDemo">Nümunə bazası</button>
+      <a class="btn small" id="btnBackup" href="/api/backup" download>Yedək (.db)</a>
+    </div>
+  </nav>
+
+  <main id="content">
+    <div id="view"></div>
+  </main>
+</div>
+
+<div id="modalWrap" class="hidden">
+  <div id="modal">
+    <div id="modalHead">
+      <span id="modalTitle"></span>
+      <button id="modalClose" title="Bağla">✕</button>
+    </div>
+    <div id="modalBody"></div>
+    <div id="modalFoot"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="printArea"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
