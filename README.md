@@ -1,6 +1,8 @@
-# 1C:Jet (Türkçe / Azərbaycanca) — ERP & İdarəetmə Proqramı
+# AGA — Mühasibat Proqramı (Azərbaycanca)
 
-Bu layihə **`KonfigürasyonaGöreRapor.txt`** faylında təqdim edilmiş rəsmi **1C:Jet (Türkçe) v1.0.3.1** konfiqurasiyasının məlumat modelinə, registr məntiqinə, sənədlərinə və hesabatlarına əsaslanan tam funksional tətbiqdir.
+**AGA** kiçik və orta biznes üçün hazırlanmış **sadə, rahat və gözyormayan** mühasibat / uçot proqramıdır. İkili yazılış (double-entry) mühasibat, satış/alış, kassa-bank, anbar və hesabatlar bir yerdə — tamamilə **Azərbaycan Respublikası qanunvericiliyinə** (Milli Hesablar Planı, ƏDV, gəlir vergisi, sosial sığorta) uyğundur.
+
+Layihə **`KonfigürasyonaGöreRapor.txt`** faylındakı rəsmi **1C konfiqurasiyasının** məlumat modelinə, registr məntiqinə, sənədlərinə və hesabatlarına əsaslanır və sıfırdan sadələşdirilmiş interfeyslə yenidən yazılıb.
 
 Sıfırdan yazılıb, **heç bir xarici kitabxana tələb etmir** — yalnız Python və onun standart kitabxanası (SQLite daxil) ilə işləyir. Həm Windows-da birbaşa `.exe` kimi, həm də Linux və macOS-da Python ilə dərhal işə salına bilər.
 
@@ -95,12 +97,45 @@ Bütün hesabatlar bir kliklə **Excel (.xlsx)** və **CSV** formatında ixrac o
 
 ---
 
-## 2. Quraşdırma və İşə Salma
+## 1a. Mühasibat (İkili Yazılış / Double-Entry)
 
-### Variant A — Windows .exe kimi
-`MuhasibPro` qovluğunda `build_exe.bat` faylını iki dəfə klikləyin:
-1. PyInstaller vasitəsilə tək fayllı `MuhasibPro.exe` yaradılır.
-2. `.exe` faylını işə saldıqda brauzer avtomatik açılır: `http://127.0.0.1:8765/`
+Sənədlər təsdiqləndikdə **avtomatik yevmiyyə (müxabirələşmə)** yaradılır. Məsələn:
+
+* **Satış qaiməsi** → `Dr 62` (Alıcılar) / `Cr 46.1` (Gəlir) / `Cr 68.1` (ƏDV) + `Dr 46.1 / Cr 41.1` (maya dəyəri)
+* **Alış qaiməsi** → `Dr 41.1` (Mallar) / `Dr 19.x` (ƏDV) / `Cr 60` (Malsatanlar)
+* **Kassa/Bank mədaxil & məxaric** → `Dr/Cr 50.1` və `51` hesabları ilə
+
+Hesablar planı **AR Maliyyə Nazirliyinin təsdiq etdiyi Milli Hesablar Planına** uyğundur (`muhasibpro/chart.py`).
+
+### Mühasibat hesabatları
+1. **⚖️ Dönmə balansı** — hər hesab üzrə açılış, dövriyyə, son qalıq.
+2. **📊 Balans** — aktivlər, öhdəliklər və kapital (balanslaşır).
+3. **💰 Mənfəət və Zərər** — gəlir, maya dəyəri, xərclər, xalis mənfəət.
+4. **📖 Baş kitab** — seçilmiş hesab üzrə bütün qeydlər və cari qalıq.
+5. **📝 Yevmiyyə qeydləri** — bütün avtomatik və əl ilə daxil edilmiş qeydlər.
+
+Əlavə olaraq **«✍️ Yeni yevmiyyə»** düyməsi ilə sərbəst (əl ilə) müxabirələşmə apara bilərsiniz.
+
+---
+
+## 2. Giriş, Şirkətlər və Verilənlər
+
+* **Giriş:** İstifadəçi adı `admin`, şifrə `0103100929settar`.
+* **Çoxşirkətlilik:** Proqram açılanda **şirkət seçimi** ekranı gəlir. İlk dəfə heç bir şirkət yoxdursa, aşağıdan ad yazıb **«➕ Şirkət əlavə et»** düyməsi ilə şirkət yaradırsınız (məs. «1 Şirkət», «2 Şirkət»...). İstədiyiniz qədər şirkət əlavə edib, hər birində ayrı-ayrı işləyə bilərsiniz — **məlumatlar qarışmır**.
+* **Verilənlər harada saxlanır:** Hər şirkət **ayrıca `.db` faylında** saxlanılır:
+  * Windows `.exe` ilə: `%USERPROFILE%\AGA\data\` (yəni `C:\Users\<Siz>\AGA\data\`)
+  * Python ilə: `MuhasibPro\data\` qovluğunda
+  * Fayllar: `companies.json` (şirkət siyahısı) + `company_1.db`, `company_2.db` ... (hər şirkətin öz bazası)
+
+---
+
+## 3. Quraşdırma və İşə Salma
+
+### Variant A — Windows .exe kimi (masaüstü proqram, konsolsuz)
+1. `MuhasibPro` qovluğunda **`build_exe.bat`** faylını iki dəfə klikləyin (bir dəfəlik — Python və PyInstaller avtomatik quraşdırılır).
+2. Nəticədə **`dist\AGA.exe`** yaradılır.
+3. `AGA.exe` faylını istənilən yerə köçürüb iki dəfə klikləyin — **heç bir cmd/konsol pəncərəsi açılmır**, brauzer avtomatik açılır: `http://127.0.0.1:8765/`
+4. Proqram loqosu və ikonu istifadəçinin öz şəkli ilə əvəz oluna bilər (`web/logo.png` və `icon.ico`).
 
 ### Variant B — Python ilə (Windows, macOS, Linux)
 ```bash
@@ -116,13 +151,13 @@ run.bat
 |---|---|
 | `python run.py` | Standart işə salma |
 | `python run.py --port 9000` | Fərqli portda işə salma |
-| `python run.py --db /yol/baza.db` | Xüsusi baza faylı göstərməklə |
+| `python run.py --db /yol/aga_data` | Xüsusi data qovluğu göstərməklə |
 | `python run.py --no-browser` | Brauzeri avtomatik açmadan |
 | `python run.py --test` | Bütün testləri işə salmaq |
 
 ---
 
-## 3. Testlər
+## 4. Testlər
 
 Testləri işə salmaq üçün:
 ```bash
@@ -132,9 +167,9 @@ və ya:
 ```bash
 python -m unittest discover -s MuhasibPro/tests
 ```
-Bütün 17 test vahidi və inteqrasiya ssenariləri (registrlər, sənədlərin təsdiqi və ləğvi, maya dəyəri, Excel ixracı, REST API) 100% uğurla icra olunur.
+Bütün 20 test vahidi və inteqrasiya ssenariləri (registrlər, sənədlərin təsdiqi və ləğvi, maya dəyəri, Excel ixracı, REST API, giriş, çoxşirkətli izolyasiya, mühasibat hesabatları) 100% uğurla icra olunur.
 
 ---
 
-## 4. Konfiqurasiya Uyğunluğu
-Bu proqram `KonfigürasyonaGöreRapor.txt` faylında təsvir olunmuş 1C:Enterprise platformasının **1C:Jet (Türkçe)** konfiqurasiyasının məlumat strukturunu, registr mexanizmini və interfeys qaydalarını tam şəkildə həyata keçirir.
+## 5. Konfiqurasiya Uyğunluğu
+Bu proqram `KonfigürasyonaGöreRapor.txt` faylında təsvir olunmuş 1C:Enterprise platformasının konfiqurasiyasının məlumat strukturunu, registr mexanizmini və interfeys qaydalarını həyata keçirir, üzərinə isə **Azərbaycan Milli Hesablar Planı** və ikili yazılış (double-entry) mühasibat əlavə edilib.

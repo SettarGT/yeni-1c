@@ -1,10 +1,27 @@
-// 1C:Jet (Türkçe / Azərbaycanca) — Frontend Tətbiqi
-// KonfigürasyonaGöreRapor.txt metadatasını idarə edir.
+// AGA Mühasibat — Frontend Tətbiqi
+// Azərbaycan qanunvericiliyinə uyğun sadə uçot proqramı.
+
+// --- Bütün /api/ sorğularına avtomatik `company` parametri əlavə edilir ---
+const _origFetch = window.fetch.bind(window);
+window.fetch = function (url, opts) {
+    if (typeof url === "string" && url.indexOf("/api/") !== -1 &&
+        url.indexOf("/api/login") === -1 &&
+        url.indexOf("/api/companies") === -1 &&
+        url.indexOf("/api/info") === -1) {
+        const cid = App.currentCompanyId;
+        if (cid) {
+            url = url + (url.indexOf("?") === -1 ? "?" : "&") + "company=" + cid;
+        }
+    }
+    return _origFetch(url, opts);
+};
 
 const App = {
     metadata: null,
     currentSubsystem: "Dashboard",
     currentView: { type: "dashboard", name: null },
+    currentCompanyId: null,
+    currentCompanyName: "",
     cache: {
         products: [],
         counterparties: [],
@@ -20,8 +37,145 @@ const App = {
 
     async init() {
         this.setupNavigation();
-        await this.loadCommonCatalogs();
-        this.renderSubsystem("Dashboard");
+        this.setupLogin();
+        await this.showSplash();
+        // Yüklənmə animasiyasından sonra login ekranına keçid
+        const authed = sessionStorage.getItem("aga_auth") === "1";
+        if (authed) {
+            this.showCompanySelect();
+        } else {
+            this.showScreen("login");
+        }
+    },
+
+    // ============ EKRAN KEÇİDLƏRİ ============
+    showScreen(name) {
+        ["splash", "login", "companySelect", "app"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = (id === name) ? "flex" : "none";
+        });
+    },
+
+    async showSplash() {
+        this.showScreen("splash");
+        const fill = document.getElementById("loaderFill");
+        if (!fill) return;
+        // Yenidən başlat
+        fill.style.transition = "none";
+        fill.style.width = "0%";
+        void fill.offsetWidth; // reflow
+        fill.style.transition = "width 1.6s ease-in-out";
+        fill.style.width = "100%";
+        await new Promise(res => setTimeout(res, 1700));
+    },
+
+    setupLogin() {
+        const form = document.getElementById("loginForm");
+        if (form) {
+            form.addEventListener("submit", (e) => {
+                e.preventDefault();
+                this.doLogin();
+            });
+        }
+    },
+
+    async doLogin() {
+        const username = document.getElementById("loginUsername").value.trim();
+        const password = document.getElementById("loginPassword").value;
+        const errBox = document.getElementById("loginError");
+        errBox.style.display = "none";
+
+        try {
+            const res = await _origFetch("/api/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password })
+            }).then(r => r.json());
+            if (!res.success) {
+                errBox.textContent = res.error || "Giriş uğursuz oldu";
+                errBox.style.display = "block";
+                return;
+            }
+            sessionStorage.setItem("aga_auth", "1");
+            this.showCompanySelect();
+        } catch (e) {
+            errBox.textContent = "Serverə qoşulmaq mümkün olmadı";
+            errBox.style.display = "block";
+        }
+    },
+
+    logout() {
+        sessionStorage.removeItem("aga_auth");
+        sessionStorage.removeItem("aga_company");
+        this.currentCompanyId = null;
+        this.currentCompanyName = "";
+        this.showScreen("login");
+    },
+
+    switchCompany() {
+        this.showCompanySelect();
+    },
+
+    // ============ ŞİRKƏT SEÇİMİ ============
+    async showCompanySelect() {
+        this.showScreen("companySelect");
+        const list = document.getElementById("companyList");
+        list.innerHTML = `<div style="text-align:center; color:#777;">Yüklənir...</div>`;
+        try {
+            const res = await _origFetch("/api/companies").then(r => r.json());
+            const companies = res.companies || [];
+            if (companies.length === 0) {
+                list.innerHTML = `<div class="company-empty">Hələ heç bir şirkət yoxdur. Aşağıdan ilk şirkətinizi əlavə edin.</div>`;
+            } else {
+                list.innerHTML = companies.map(c => `
+                    <div class="company-card" onclick="App.enterCompany(${c.id})">
+                        <div class="company-card-icon">🏢</div>
+                        <div class="company-card-info">
+                            <div class="company-card-name">${c.name}</div>
+                            <div class="company-card-date">${(c.created_at || "").split(" ")[0]}</div>
+                        </div>
+                        <div class="company-card-arrow">→</div>
+                    </div>
+                `).join("");
+            }
+        } catch (e) {
+            list.innerHTML = `<div style="text-align:center; color:#c24a4a;">Şirkət siyahısı yüklənmədi</div>`;
+        }
+    },
+
+    async createCompany() {
+        const inp = document.getElementById("newCompanyName");
+        const name = inp.value.trim();
+        if (!name) { alert("Şirkətin adını daxil edin!"); return; }
+        try {
+            const res = await _origFetch("/api/companies", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name })
+            }).then(r => r.json());
+            if (!res.success) throw new Error(res.error);
+            inp.value = "";
+            await this.showCompanySelect();
+        } catch (e) {
+            alert("Şirkət yaradılarkən xəta: " + e.message);
+        }
+    },
+
+    async enterCompany(companyId) {
+        try {
+            const res = await _origFetch("/api/companies").then(r => r.json());
+            const comp = (res.companies || []).find(c => c.id === companyId);
+            this.currentCompanyId = companyId;
+            this.currentCompanyName = comp ? comp.name : "Şirkət";
+            sessionStorage.setItem("aga_company", companyId);
+            document.getElementById("currentCompanyDisplay").textContent = this.currentCompanyName;
+
+            this.showScreen("app");
+            await this.loadCommonCatalogs();
+            this.renderSubsystem("Dashboard");
+        } catch (e) {
+            alert("Şirkət açılarkən xəta: " + e.message);
+        }
     },
 
     setupNavigation() {
@@ -69,6 +223,10 @@ const App = {
 
         if (subName === "Dashboard") {
             this.renderDashboard();
+            return;
+        }
+        if (subName === "More") {
+            this.renderMoreMenu();
             return;
         }
 
@@ -165,6 +323,17 @@ const App = {
                     { type: "Users", label: "İstifadəçilər (Users)", icon: "👤" }
                 ],
                 reps: []
+            },
+            Accounting: {
+                docs: [],
+                cats: [],
+                reps: [
+                    { type: "TrialBalance", label: "Dönmə balansı", icon: "⚖️", accounting: true },
+                    { type: "BalanceSheet", label: "Balans (aktiv/öhdəlik/kapital)", icon: "📊", accounting: true },
+                    { type: "IncomeStatement", label: "Mənfəət və Zərər", icon: "💰", accounting: true },
+                    { type: "GeneralLedger", label: "Baş kitab (hesab üzrə)", icon: "📖", accounting: true },
+                    { type: "Journal", label: "Yevmiyyə qeydləri", icon: "📝", accounting: true }
+                ]
             }
         };
 
@@ -209,7 +378,7 @@ const App = {
                 const btn = document.createElement("button");
                 btn.className = "cmd-btn";
                 btn.innerHTML = `${r.icon} ${r.label}`;
-                btn.onclick = () => this.showReport(r.type, r.label);
+                btn.onclick = () => this.openRep(r);
                 grp.appendChild(btn);
             });
             cmdBar.appendChild(grp);
@@ -221,8 +390,60 @@ const App = {
         } else if (cfg.cats && cfg.cats.length > 0) {
             this.showCatalogList(cfg.cats[0].type, cfg.cats[0].label, cfg.cats[0].filter);
         } else if (cfg.reps && cfg.reps.length > 0) {
-            this.showReport(cfg.reps[0].type, cfg.reps[0].label);
+            this.openRep(cfg.reps[0]);
         }
+    },
+
+    openRep(r) {
+        if (r.accounting) {
+            this.showAccounting(r.type, r.label);
+        } else {
+            this.showReport(r.type, r.label);
+        }
+    },
+
+    renderMoreMenu() {
+        this.currentView = { type: "more", name: "More" };
+        const ws = document.getElementById("workspace");
+        ws.innerHTML = `
+            <div class="view-container">
+                <div class="view-header">
+                    <div class="view-title">⚙️ Ətraflı bölmələr</div>
+                </div>
+                <div class="aga-tiles">
+                    <div class="aga-tile" onclick="App.renderSubsystem('Company')">
+                        <div class="tile-icon">🏢</div>
+                        <div class="tile-label">Şirkət</div>
+                        <div class="tile-desc">Təşkilat, valyuta, ƏDV dərəcələri</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.renderSubsystem('Administration')">
+                        <div class="tile-icon">🛠️</div>
+                        <div class="tile-label">İdarəetmə</div>
+                        <div class="tile-desc">Qiymət təyini, istifadəçilər</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.showCatalogList('Companies', 'Təşkilatlar')">
+                        <div class="tile-icon">🏢</div>
+                        <div class="tile-label">Təşkilatlar</div>
+                        <div class="tile-desc">Şirkət kartları</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.showCatalogList('Currencies', 'Valyutalar')">
+                        <div class="tile-icon">💱</div>
+                        <div class="tile-label">Valyutalar</div>
+                        <div class="tile-desc">Məzənnə və valyuta siyahısı</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.showCatalogList('VATRates', 'ƏDV dərəcələri')">
+                        <div class="tile-icon">📐</div>
+                        <div class="tile-label">ƏDV dərəcələri</div>
+                        <div class="tile-desc">Vergi dərəcə parametrləri</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.showCatalogList('Users', 'İstifadəçilər')">
+                        <div class="tile-icon">👤</div>
+                        <div class="tile-label">İstifadəçilər</div>
+                        <div class="tile-desc">Hesablar və rollar</div>
+                    </div>
+                </div>
+            </div>
+        `;
     },
 
     // ====================================================================
@@ -239,6 +460,39 @@ const App = {
             const m = d.metrics;
 
             ws.innerHTML = `
+                <div class="aga-tiles">
+                    <div class="aga-tile" onclick="App.renderSubsystem('Sales')">
+                        <div class="tile-icon">💼</div>
+                        <div class="tile-label">Satış</div>
+                        <div class="tile-desc">Qaimə və müştəri borcları</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.renderSubsystem('Purchases')">
+                        <div class="tile-icon">🛒</div>
+                        <div class="tile-label">Alış</div>
+                        <div class="tile-desc">Təchizatçı qaimələri</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.renderSubsystem('CashManagement')">
+                        <div class="tile-icon">💵</div>
+                        <div class="tile-label">Kassa &amp; Bank</div>
+                        <div class="tile-desc">Ödəniş və mədaxillər</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.renderSubsystem('Warehouses')">
+                        <div class="tile-icon">📦</div>
+                        <div class="tile-label">Anbar</div>
+                        <div class="tile-desc">Qalıq və yerdəyişmə</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.renderSubsystem('Accounting')">
+                        <div class="tile-icon">📒</div>
+                        <div class="tile-label">Mühasibat</div>
+                        <div class="tile-desc">Balans, yevmiyyə, baş kitab</div>
+                    </div>
+                    <div class="aga-tile" onclick="App.renderSubsystem('Reports')">
+                        <div class="tile-icon">📈</div>
+                        <div class="tile-label">Hesabatlar</div>
+                        <div class="tile-desc">Satış, alış, anbar hesabatları</div>
+                    </div>
+                </div>
+
                 <div class="dashboard-metrics">
                     <div class="metric-card primary">
                         <div class="title">Bugünkü Satışlar</div>
@@ -510,6 +764,8 @@ const App = {
             this.generateReport();
         } else if (this.currentView.type === "dashboard") {
             this.renderDashboard();
+        } else if (this.currentView.type === "accounting") {
+            this.generateAccounting();
         }
     },
 
@@ -1026,7 +1282,8 @@ const App = {
     },
 
     printDocument(docType, docId) {
-        window.open(`/api/documents/${docType}/${docId}/print`, "_blank");
+        const url = `/api/documents/${docType}/${docId}/print?company=${this.currentCompanyId}`;
+        window.open(url, "_blank");
     },
 
     // ====================================================================
@@ -1573,7 +1830,7 @@ const App = {
             warehouse_id: document.getElementById("repWarehouseId")?.value || ""
         };
         const qs = new URLSearchParams(params).toString();
-        window.location.href = `/api/reports/${repType}/export?${qs}`;
+        window.location.href = `/api/reports/${repType}/export?${qs}&company=${this.currentCompanyId}`;
     },
 
     // ====================================================================
@@ -1801,6 +2058,348 @@ const App = {
 
     closeImportModal() {
         document.getElementById("importModalBackdrop").style.display = "none";
+    },
+
+    // ====================================================================
+    // MÜHASİBAT GÖRÜNÜŞÜ (YEVMIYYƏ, BALANS, BAŞ KİTAB)
+    // ====================================================================
+    showAccounting(repType, title) {
+        this.currentView = { type: "accounting", name: repType, title };
+        const ws = document.getElementById("workspace");
+        const showFilters = repType === "TrialBalance" || repType === "GeneralLedger" || repType === "Journal" || repType === "IncomeStatement";
+
+        ws.innerHTML = `
+            <div class="view-container">
+                <div class="view-header">
+                    <div class="view-title">📒 ${title}</div>
+                    <div class="view-actions">
+                        ${repType === "Journal" ? `<button class="btn btn-primary" onclick="App.openJournalModal()">✍️ Yeni yevmiyyə</button>` : ''}
+                        <button class="btn btn-secondary" onclick="App.generateAccounting()">🔄 Yenilə</button>
+                    </div>
+                </div>
+                ${showFilters ? `
+                    <div class="view-filter-bar">
+                        <div class="filter-item">
+                            <label>Tarixdən:</label>
+                            <input type="date" id="accDateFrom" class="form-control" onchange="App.generateAccounting()">
+                        </div>
+                        <div class="filter-item">
+                            <label>Tarixədək:</label>
+                            <input type="date" id="accDateTo" class="form-control" onchange="App.generateAccounting()">
+                        </div>
+                        ${repType === "GeneralLedger" ? `
+                            <div class="filter-item">
+                                <label>Hesab:</label>
+                                <select id="accAccountSel" class="form-control" onchange="App.generateAccounting()"></select>
+                            </div>
+                        ` : ''}
+                    </div>
+                ` : ''}
+                <div class="table-responsive" id="accountingContainer">
+                    <div style="padding:30px; text-align:center; color:#777;">Hesabat hesablanır...</div>
+                </div>
+            </div>
+        `;
+
+        if (repType === "GeneralLedger") {
+            this.loadAccountsForLedger();
+        }
+        this.generateAccounting();
+    },
+
+    async loadAccountsForLedger() {
+        try {
+            const res = await fetch("/api/accounting/chart").then(r => r.json());
+            const sel = document.getElementById("accAccountSel");
+            if (!sel) return;
+            const accounts = res.accounts || [];
+            sel.innerHTML = accounts.map(a => `<option value="${a.code}">${a.code} — ${a.name}</option>`).join("");
+        } catch (e) {}
+    },
+
+    async generateAccounting() {
+        const container = document.getElementById("accountingContainer");
+        if (!container) return;
+        container.innerHTML = `<div style="padding:30px; text-align:center; color:#777;">Hesabat hesablanır...</div>`;
+
+        const repType = this.currentView.name;
+        const params = new URLSearchParams({
+            date_from: document.getElementById("accDateFrom")?.value || "",
+            date_to: document.getElementById("accDateTo")?.value || ""
+        });
+
+        try {
+            if (repType === "GeneralLedger") {
+                const acc = document.getElementById("accAccountSel")?.value || "";
+                params.set("account", acc);
+                const res = await fetch(`/api/accounting/ledger?${params}`).then(r => r.json());
+                if (!res.success) throw new Error(res.error);
+                container.innerHTML = this.renderLedgerHtml(res.report);
+            } else {
+                const endpoint = {
+                    TrialBalance: "trial-balance",
+                    BalanceSheet: "balance-sheet",
+                    IncomeStatement: "income-statement",
+                    Journal: "journal"
+                }[repType];
+                const res = await fetch(`/api/accounting/${endpoint}?${params}`).then(r => r.json());
+                if (!res.success) throw new Error(res.error);
+                if (repType === "TrialBalance") container.innerHTML = this.renderTrialBalanceHtml(res.report);
+                else if (repType === "BalanceSheet") container.innerHTML = this.renderBalanceSheetHtml(res.report);
+                else if (repType === "IncomeStatement") container.innerHTML = this.renderIncomeStatementHtml(res.report);
+                else if (repType === "Journal") container.innerHTML = this.renderJournalHtml(res.items);
+            }
+        } catch (e) {
+            container.innerHTML = `<div style="color:red; padding:20px;">Hesabat xətası: ${e.message}</div>`;
+        }
+    },
+
+    renderTrialBalanceHtml(rep) {
+        const items = rep.items || [];
+        const t = rep.totals || {};
+        return `
+            <table class="onec-table">
+                <thead>
+                    <tr>
+                        <th>Hesab</th><th>Ad</th>
+                        <th class="num-cell">Açılış (D)</th><th class="num-cell">Açılış (K)</th>
+                        <th class="num-cell">Dövriyyə (D)</th><th class="num-cell">Dövriyyə (K)</th>
+                        <th class="num-cell">Son qalıq (D)</th><th class="num-cell">Son qalıq (K)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${items.map(i => `
+                        <tr>
+                            <td><strong>${i.code}</strong></td>
+                            <td>${i.name}</td>
+                            <td class="num-cell">${i.opening_debit ? i.opening_debit.toFixed(2) : ''}</td>
+                            <td class="num-cell">${i.opening_credit ? i.opening_credit.toFixed(2) : ''}</td>
+                            <td class="num-cell">${i.turnover_debit ? i.turnover_debit.toFixed(2) : ''}</td>
+                            <td class="num-cell">${i.turnover_credit ? i.turnover_credit.toFixed(2) : ''}</td>
+                            <td class="num-cell" style="font-weight:bold;">${i.closing_debit ? i.closing_debit.toFixed(2) : ''}</td>
+                            <td class="num-cell" style="font-weight:bold;">${i.closing_credit ? i.closing_credit.toFixed(2) : ''}</td>
+                        </tr>
+                    `).join("")}
+                </tbody>
+                <tfoot>
+                    <tr class="acc-total-row">
+                        <td colspan="2">CƏMİ</td>
+                        <td class="num-cell">${t.opening_debit.toFixed(2)}</td>
+                        <td class="num-cell">${t.opening_credit.toFixed(2)}</td>
+                        <td class="num-cell">${t.turnover_debit.toFixed(2)}</td>
+                        <td class="num-cell">${t.turnover_credit.toFixed(2)}</td>
+                        <td class="num-cell">${t.closing_debit.toFixed(2)}</td>
+                        <td class="num-cell">${t.closing_credit.toFixed(2)}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        `;
+    },
+
+    renderBalanceSheetHtml(rep) {
+        const row = (c, n, v) => `<tr><td><strong>${c}</strong></td><td>${n}</td><td class="num-cell">${v.toFixed(2)}</td></tr>`;
+        return `
+            <div class="acc-summary" style="margin:16px;">
+                <div class="acc-card"><div class="acc-label">Cəmi Aktivlər</div><div class="acc-value">${rep.total_assets.toFixed(2)}</div></div>
+                <div class="acc-card"><div class="acc-label">Cəmi Öhdəliklər</div><div class="acc-value">${rep.total_liabilities.toFixed(2)}</div></div>
+                <div class="acc-card"><div class="acc-label">Cəmi Kapital</div><div class="acc-value">${rep.total_equity.toFixed(2)}</div></div>
+            </div>
+            <div style="padding:0 16px 16px;">
+                <div class="acc-section-title">Aktivlər</div>
+                <table class="onec-table">
+                    <thead><tr><th>Hesab</th><th>Ad</th><th class="num-cell">Məbləğ (AZN)</th></tr></thead>
+                    <tbody>
+                        ${rep.assets.map(a => row(a.code, a.name, a.amount)).join("")}
+                        <tr class="acc-total-row"><td colspan="2">Cəmi aktivlər</td><td class="num-cell">${rep.total_assets.toFixed(2)}</td></tr>
+                    </tbody>
+                </table>
+                <div class="acc-section-title">Öhdəliklər</div>
+                <table class="onec-table">
+                    <thead><tr><th>Hesab</th><th>Ad</th><th class="num-cell">Məbləğ (AZN)</th></tr></thead>
+                    <tbody>
+                        ${rep.liabilities.map(a => row(a.code, a.name, a.amount)).join("")}
+                        <tr class="acc-total-row"><td colspan="2">Cəmi öhdəliklər</td><td class="num-cell">${rep.total_liabilities.toFixed(2)}</td></tr>
+                    </tbody>
+                </table>
+                <div class="acc-section-title">Kapital</div>
+                <table class="onec-table">
+                    <thead><tr><th>Hesab</th><th>Ad</th><th class="num-cell">Məbləğ (AZN)</th></tr></thead>
+                    <tbody>
+                        ${rep.equity.map(a => row(a.code, a.name, a.amount)).join("")}
+                        <tr class="acc-total-row"><td colspan="2">Cəmi kapital</td><td class="num-cell">${rep.total_equity.toFixed(2)}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        `;
+    },
+
+    renderIncomeStatementHtml(rep) {
+        const line = (l, v, cls = "") => `
+            <tr class="${cls}">
+                <td>${l}</td>
+                <td class="num-cell">${v.toFixed(2)}</td>
+            </tr>`;
+        return `
+            <div style="padding:16px; max-width:640px;">
+                <table class="onec-table">
+                    <tbody>
+                        ${line("Satış gəliri", rep.revenue)}
+                        ${line("Satılan malın maya dəyəri", rep.cogs)}
+                        ${line("ÜMUMİ MƏNFƏƏT", rep.gross_profit, "acc-total-row")}
+                        ${line("Əməliyyat xərcləri", rep.expenses)}
+                        ${line("Digər gəlir / xərc (net)", rep.other_net)}
+                        ${line("Vergidən əvvəlki mənfəət", rep.profit_before_tax, "acc-total-row")}
+                        ${line("Mənfəət vergisi (20% təxmini)", rep.tax)}
+                        ${line("XALİS MƏNFƏƏT", rep.net_profit, "acc-total-row")}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    },
+
+    renderJournalHtml(items) {
+        if (!items || items.length === 0) {
+            return `<div style="padding:30px; text-align:center; color:#888;">Yevmiyyə qeydi yoxdur.</div>`;
+        }
+        return `
+            <table class="onec-table">
+                <thead>
+                    <tr><th>Tarix</th><th>Hesab</th><th>İzah</th><th class="num-cell">Debet</th><th class="num-cell">Kredit</th></tr>
+                </thead>
+                <tbody>
+                    ${items.map(i => `
+                        <tr>
+                            <td>${(i.entry_date || "").split(" ")[0]}</td>
+                            <td><strong>${i.account_code}</strong></td>
+                            <td>${i.description || ''}</td>
+                            <td class="num-cell">${i.debit ? i.debit.toFixed(2) : ''}</td>
+                            <td class="num-cell">${i.credit ? i.credit.toFixed(2) : ''}</td>
+                        </tr>
+                    `).join("")}
+                </tbody>
+            </table>
+        `;
+    },
+
+    renderLedgerHtml(rep) {
+        const acc = rep.account || {};
+        const items = rep.items || [];
+        return `
+            <div class="acc-summary" style="margin:16px;">
+                <div class="acc-card">
+                    <div class="acc-label">Hesab</div>
+                    <div class="acc-value">${acc.code} — ${acc.name}</div>
+                </div>
+                <div class="acc-card ${rep.closing_balance >= 0 ? 'positive' : 'negative'}">
+                    <div class="acc-label">Son qalıq</div>
+                    <div class="acc-value">${rep.closing_balance.toFixed(2)}</div>
+                </div>
+            </div>
+            <table class="onec-table">
+                <thead>
+                    <tr><th>Tarix</th><th>İzah</th><th>Sənəd</th><th class="num-cell">Debet</th><th class="num-cell">Kredit</th><th class="num-cell">Qalıq</th></tr>
+                </thead>
+                <tbody>
+                    ${items.map(i => `
+                        <tr>
+                            <td>${(i.date || "").split(" ")[0]}</td>
+                            <td>${i.description || ''}</td>
+                            <td>${i.recorder_number || (i.recorder_type === 'Manual' ? 'Əl ilə' : '')}</td>
+                            <td class="num-cell">${i.debit ? i.debit.toFixed(2) : ''}</td>
+                            <td class="num-cell">${i.credit ? i.credit.toFixed(2) : ''}</td>
+                            <td class="num-cell" style="font-weight:bold;">${i.balance.toFixed(2)}</td>
+                        </tr>
+                    `).join("") || '<tr><td colspan="6" style="text-align:center; padding:20px;">Qeyd yoxdur</td></tr>'}
+                </tbody>
+            </table>
+        `;
+    },
+
+    // --- Əl ilə yevmiyyə ---
+    async openJournalModal() {
+        const modal = document.getElementById("journalModalBackdrop");
+        const body = document.getElementById("journalModalBody");
+        let accounts = [];
+        try {
+            const res = await fetch("/api/accounting/chart").then(r => r.json());
+            accounts = res.accounts || [];
+        } catch (e) {}
+
+        const today = new Date().toISOString().split("T")[0];
+        body.innerHTML = `
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>Tarix:</label>
+                <input type="date" id="jDate" class="form-control" value="${today}">
+            </div>
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>İzah:</label>
+                <input type="text" id="jDesc" class="form-control" placeholder="Əməliyyatın təsviri">
+            </div>
+            <div class="table-responsive">
+                <table class="onec-table" id="journalLinesTable">
+                    <thead><tr><th>Hesab</th><th class="num-cell">Debet</th><th class="num-cell">Kredit</th><th style="width:40px;"></th></tr></thead>
+                    <tbody id="journalLinesTbody"></tbody>
+                </table>
+            </div>
+            <div style="margin-top:10px;">
+                <button class="btn btn-secondary" onclick="App.addJournalLine()">➕ Sətir əlavə et</button>
+            </div>
+        `;
+        window._accounts = accounts;
+        this.addJournalLine();
+        this.addJournalLine();
+        modal.style.display = "flex";
+
+        document.getElementById("btnSaveJournal").onclick = () => this.saveManualJournal();
+    },
+
+    addJournalLine() {
+        const tbody = document.getElementById("journalLinesTbody");
+        if (!tbody) return;
+        const opts = (window._accounts || []).map(a => `<option value="${a.code}">${a.code} — ${a.name}</option>`).join("");
+        tbody.insertAdjacentHTML("beforeend", `
+            <tr>
+                <td><select class="form-control j-account">${opts}</select></td>
+                <td><input type="number" step="0.01" class="form-control j-debit num-cell" value="0"></td>
+                <td><input type="number" step="0.01" class="form-control j-credit num-cell" value="0"></td>
+                <td style="text-align:center;"><button class="btn btn-danger" style="padding:2px 8px;" onclick="this.closest('tr').remove()">✕</button></td>
+            </tr>
+        `);
+    },
+
+    async saveManualJournal() {
+        const lines = [];
+        document.querySelectorAll("#journalLinesTbody tr").forEach(tr => {
+            const account = tr.querySelector(".j-account")?.value;
+            const debit = parseFloat(tr.querySelector(".j-debit")?.value || 0);
+            const credit = parseFloat(tr.querySelector(".j-credit")?.value || 0);
+            if (account && (debit || credit)) {
+                lines.push({ account, debit, credit });
+            }
+        });
+        if (!lines.length) return alert("Ən azı bir sətir daxil edin!");
+
+        const payload = {
+            date: document.getElementById("jDate")?.value || "",
+            description: document.getElementById("jDesc")?.value || "Əl ilə yevmiyyə",
+            lines
+        };
+        try {
+            const res = await fetch("/api/accounting/journal", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }).then(r => r.json());
+            if (!res.success) throw new Error(res.error);
+            this.closeJournalModal();
+            this.generateAccounting();
+        } catch (e) {
+            alert("Yevmiyyə saxlanarkən xəta: " + e.message);
+        }
+    },
+
+    closeJournalModal() {
+        document.getElementById("journalModalBackdrop").style.display = "none";
     },
 
     // ====================================================================

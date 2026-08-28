@@ -5,6 +5,7 @@ KonfigürasyonaGöreRapor.txt konfiqurasiyasına əsaslanır.
 
 from datetime import datetime
 from . import db
+from . import accounting
 
 
 class PostingError(Exception):
@@ -32,6 +33,11 @@ def clear_register_records(conn, recorder_type, recorder_id):
             f"DELETE FROM {reg} WHERE recorder_type = ? AND recorder_id = ?",
             (recorder_type, recorder_id),
         )
+    # Mühasibat yevmiyyə qeydlərini də təmizlə
+    try:
+        accounting.clear_document_accounting(conn, recorder_type, recorder_id)
+    except Exception:
+        pass
 
 
 def write_cash_balance(conn, recorder_type, recorder_id, recorder_number, period, line_number,
@@ -254,6 +260,9 @@ def post_document(conn, doc_type, doc_id):
             _post_prices_setup(conn, doc_id)
         else:
             raise PostingError(f"Bilinməyən sənəd növü: {doc_type}")
+
+        # Avtomatik mühasibat yevmiyyəsi (ikili yazılış)
+        accounting.post_document_accounting(conn, doc_type, doc_id)
 
     return True
 
@@ -996,5 +1005,18 @@ def get_document_records(conn, doc_type, doc_id):
         rows = conn.execute(sql, (doc_type, doc_id)).fetchall()
         if rows:
             res[reg_name] = db.rows_to_dicts(rows)
+
+    # Mühasibat yevmiyyə qeydləri
+    try:
+        jrows = conn.execute(
+            "SELECT j.*, a.name AS account_name FROM acc_journal j "
+            "LEFT JOIN acc_accounts a ON j.account_code = a.code "
+            "WHERE j.recorder_type = ? AND j.recorder_id = ? ORDER BY j.id",
+            (doc_type, doc_id),
+        ).fetchall()
+        if jrows:
+            res["Journal (Yevmiyyə)"] = db.rows_to_dicts(jrows)
+    except Exception:
+        pass
 
     return res

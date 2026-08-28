@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1C:Jet Çap Formaları (Print Forms Engine).
+"""AGA Çap Formaları (Print Forms Engine).
 1C formatında peşəkar sənəd və akt çap formaları.
 """
 
@@ -106,7 +106,7 @@ def _render_invoice_print(conn, doc_type, doc, comp_name, comp_legal, comp_tin, 
                 <div>Tarix: <strong>{doc['date']}</strong> | Anbar: <strong>{wh_name}</strong></div>
             </div>
             <div style="text-align:right;">
-                <div style="font-size:16px; font-weight:bold;">1C:Jet</div>
+                <div style="font-size:16px; font-weight:bold;">AGA</div>
                 <div style="color:#666;">Status: {'Təsdiqlənib (Posted)' if doc.get('posted') else 'Qaralama (Draft)'}</div>
             </div>
         </div>
@@ -200,7 +200,7 @@ def _render_cash_print(conn, doc_type, doc, comp_name, comp_tin):
         <div class="border-box">
             <div style="display:flex; justify-content:space-between;">
                 <div><strong>{comp_name}</strong><br><small>VÖEN: {comp_tin}</small></div>
-                <div style="font-weight:bold; color:#b25900;">1C:Jet</div>
+                <div style="font-weight:bold; color:#b25900;">AGA</div>
             </div>
 
             <div class="title">{title} № {doc['number']}</div>
@@ -255,7 +255,7 @@ def _render_bank_print(conn, doc_type, doc, comp_name, comp_tin):
     </head>
     <body>
         <div class="box">
-            <div style="text-align:right; font-weight:bold; color:#777;">1C:Jet Banking</div>
+            <div style="text-align:right; font-weight:bold; color:#777;">AGA Banking</div>
             <div class="title">{title} № {doc['number']}</div>
 
             <div class="row"><div class="label">Tarix:</div><div class="value">{doc['date']}</div></div>

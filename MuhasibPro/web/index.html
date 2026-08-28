@@ -3,56 +3,101 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>1C:Jet (Türkçe / Azərbaycanca) — ERP & İdarəetmə Sistemi</title>
+    <title>AGA — Mühasibat Proqramı</title>
+    <link rel="icon" type="image/png" href="logo.png">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div id="app">
-        <!-- 1C TOP SYSTEM BAR -->
-        <header class="onec-header">
-            <div class="onec-logo">
-                <span class="onec-badge">1C</span>
-                <span class="onec-title">1C:Jet</span>
-                <span class="onec-version">v1.0.3.1 (Türkçe / AZ)</span>
+
+    <!-- ============ YÜKLƏNMƏ EKRANI ============ -->
+    <div id="splash" class="screen">
+        <div class="screen-inner">
+            <img src="logo.png" alt="AGA" class="screen-logo">
+            <h1 class="screen-title">AGA Mühasibat</h1>
+            <p class="screen-sub">Yüklənir...</p>
+            <div class="loader-bar"><div class="loader-fill" id="loaderFill"></div></div>
+        </div>
+    </div>
+
+    <!-- ============ GİRİŞ EKRANI ============ -->
+    <div id="login" class="screen" style="display:none;">
+        <div class="screen-inner">
+            <img src="logo.png" alt="AGA" class="screen-logo">
+            <h1 class="screen-title">AGA Mühasibat</h1>
+            <p class="screen-sub">Proqrama daxil olmaq üçün giriş edin</p>
+            <form class="login-form" id="loginForm">
+                <div class="form-group">
+                    <label>İstifadəçi adı</label>
+                    <input type="text" id="loginUsername" class="form-control" autocomplete="username" value="admin">
+                </div>
+                <div class="form-group">
+                    <label>Şifrə</label>
+                    <input type="password" id="loginPassword" class="form-control" autocomplete="current-password" placeholder="••••••••">
+                </div>
+                <div id="loginError" class="login-error" style="display:none;"></div>
+                <button type="submit" class="btn btn-primary btn-block">Daxil ol</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ============ ŞİRKƏT SEÇİMİ ============ -->
+    <div id="companySelect" class="screen" style="display:none;">
+        <div class="screen-inner">
+            <img src="logo.png" alt="AGA" class="screen-logo small">
+            <h1 class="screen-title">Şirkət seçin</h1>
+            <p class="screen-sub">İşləyəcəyiniz şirkəti seçin və ya yenisini əlavə edin</p>
+
+            <div class="company-list" id="companyList"></div>
+
+            <div class="company-create">
+                <input type="text" id="newCompanyName" class="form-control" placeholder="Yeni şirkətin adı (məs. Mənim MMC)">
+                <button class="btn btn-primary" onclick="App.createCompany()">➕ Şirkət əlavə et</button>
             </div>
-            <div class="onec-company-info">
-                <span class="comp-icon">🏢</span>
-                <span id="currentCompanyDisplay">Azəri Ticarət MMC</span>
-                <span class="sep">|</span>
-                <span class="user-icon">👤</span>
-                <span>Administrator</span>
+
+            <button class="btn-aga-ghost" onclick="App.logout()" style="margin-top:16px;">↩ Çıxış</button>
+        </div>
+    </div>
+
+    <!-- ============ ƏSAS TƏTBİQ ============ -->
+    <div id="app" style="display:none;">
+        <header class="aga-header">
+            <div class="aga-brand">
+                <img src="logo.png" alt="AGA" class="aga-logo-img">
+                <div class="aga-brand-text">
+                    <div class="aga-title">AGA Mühasibat</div>
+                    <div class="aga-sub">Sadə uçot · Azərbaycan qanunvericiliyinə uyğun</div>
+                </div>
             </div>
-            <div class="onec-header-actions">
-                <button class="btn-tool" onclick="App.seedDemo()" title="Nümunə məlumatları yenidən yüklə">⚡ Demo Baza</button>
+            <div class="aga-company">
+                <span>🏢 <span id="currentCompanyDisplay">—</span></span>
+                <span class="sep">•</span>
+                <span>👤 admin</span>
+            </div>
+            <div class="aga-actions">
+                <button class="btn-aga-ghost" onclick="App.switchCompany()" title="Şirkəti dəyiş">🔄 Şirkət</button>
+                <button class="btn-aga-ghost" onclick="App.logout()" title="Çıxış">↩ Çıxış</button>
             </div>
         </header>
 
-        <!-- 1C SUBSYSTEM TABS -->
-        <nav class="onec-subsystems" id="subsystemsNav">
-            <button class="nav-tab active" data-subsystem="Dashboard">📊 İcmal (Dashboard)</button>
-            <button class="nav-tab" data-subsystem="Sales">💼 Satış (Sales)</button>
-            <button class="nav-tab" data-subsystem="Purchases">🛒 Alış (Purchases)</button>
-            <button class="nav-tab" data-subsystem="Warehouses">📦 Anbar (Warehouses)</button>
-            <button class="nav-tab" data-subsystem="CashManagement">💵 Kassa və Bank</button>
-            <button class="nav-tab" data-subsystem="Company">🏢 Şirkət</button>
+        <nav class="aga-nav" id="subsystemsNav">
+            <button class="nav-tab active" data-subsystem="Dashboard">🏠 Ana səhifə</button>
+            <button class="nav-tab" data-subsystem="Sales">💼 Satış</button>
+            <button class="nav-tab" data-subsystem="Purchases">🛒 Alış</button>
+            <button class="nav-tab" data-subsystem="CashManagement">💵 Kassa &amp; Bank</button>
+            <button class="nav-tab" data-subsystem="Warehouses">📦 Anbar</button>
+            <button class="nav-tab" data-subsystem="Accounting">📒 Mühasibat</button>
             <button class="nav-tab" data-subsystem="Reports">📈 Hesabatlar</button>
-            <button class="nav-tab" data-subsystem="Administration">⚙️ İnzibatçılıq</button>
+            <button class="nav-tab" data-subsystem="More">⚙️ Ətraflı</button>
         </nav>
 
-        <!-- SUB-NAVIGATION / ACTION COMMAND BAR -->
-        <div class="onec-command-bar" id="subsystemCommandBar">
-            <!-- Dinamik doldurulur: Sənədlər, Soraqçalar, Hesabatlar düymələri -->
-        </div>
+        <div class="aga-command-bar" id="subsystemCommandBar"></div>
 
-        <!-- MAIN CONTENT WORKSPACE -->
-        <main class="onec-workspace" id="workspace">
-            <!-- Dinamik görünüş sahəsi: Dashboard, Jurnal, Hesabat və ya Soraqça -->
-        </main>
+        <main class="aga-workspace" id="workspace"></main>
     </div>
 
-    <!-- DOCUMENT EDITOR MODAL -->
-    <div class="onec-modal-backdrop" id="docModalBackdrop" style="display:none;">
-        <div class="onec-modal doc-modal">
+    <!-- ============ MODALLAR ============ -->
+    <div class="aga-modal-backdrop" id="docModalBackdrop" style="display:none;">
+        <div class="aga-modal doc-modal">
             <div class="modal-header">
                 <div class="modal-title" id="docModalTitle">Sənəd Redaktoru</div>
                 <button class="btn-close" onclick="App.closeDocModal()">&times;</button>
@@ -61,39 +106,31 @@
                 <button class="btn btn-primary" id="btnPostAndClose">✔️ Təsdiq et və bağla</button>
                 <button class="btn btn-success" id="btnSaveDoc">💾 Yadda saxla</button>
                 <button class="btn btn-warning" id="btnUnpostDoc">⚪ Təsdiqi ləğv et</button>
-                <button class="btn btn-info" id="btnShowRecords">📋 Qeydlər (Movements)</button>
+                <button class="btn btn-info" id="btnShowRecords">📋 Qeydlər</button>
                 <button class="btn btn-secondary" id="btnPrintDoc">🖨️ Çap et</button>
                 <button class="btn btn-danger" onclick="App.closeDocModal()">Bağla</button>
             </div>
-            <div class="modal-body" id="docModalBody">
-                <!-- Sənəd forması bura render edilir -->
-            </div>
+            <div class="modal-body" id="docModalBody"></div>
         </div>
     </div>
 
-    <!-- REGISTER RECORDS MODAL (1C "ДВИЖЕНИЯ ДОКУМЕНТА") -->
-    <div class="onec-modal-backdrop" id="recordsModalBackdrop" style="display:none;">
-        <div class="onec-modal records-modal">
+    <div class="aga-modal-backdrop" id="recordsModalBackdrop" style="display:none;">
+        <div class="aga-modal records-modal">
             <div class="modal-header">
-                <div class="modal-title" id="recordsModalTitle">Sənədin Hərəkətləri (Движения документа)</div>
+                <div class="modal-title" id="recordsModalTitle">Sənədin Hərəkətləri</div>
                 <button class="btn-close" onclick="App.closeRecordsModal()">&times;</button>
             </div>
-            <div class="modal-body" id="recordsModalBody">
-                <!-- Registr tabları və cədvəlləri -->
-            </div>
+            <div class="modal-body" id="recordsModalBody"></div>
         </div>
     </div>
 
-    <!-- CATALOG ITEM MODAL -->
-    <div class="onec-modal-backdrop" id="catModalBackdrop" style="display:none;">
-        <div class="onec-modal cat-modal">
+    <div class="aga-modal-backdrop" id="catModalBackdrop" style="display:none;">
+        <div class="aga-modal cat-modal">
             <div class="modal-header">
                 <div class="modal-title" id="catModalTitle">Soraqça Elementi</div>
                 <button class="btn-close" onclick="App.closeCatModal()">&times;</button>
             </div>
-            <div class="modal-body" id="catModalBody">
-                <!-- Soraqça formu -->
-            </div>
+            <div class="modal-body" id="catModalBody"></div>
             <div class="modal-footer">
                 <button class="btn btn-success" id="btnSaveCat">Yadda saxla</button>
                 <button class="btn btn-secondary" onclick="App.closeCatModal()">Bağla</button>
@@ -101,9 +138,8 @@
         </div>
     </div>
 
-    <!-- IMPORT MODAL -->
-    <div class="onec-modal-backdrop" id="importModalBackdrop" style="display:none;">
-        <div class="onec-modal import-modal">
+    <div class="aga-modal-backdrop" id="importModalBackdrop" style="display:none;">
+        <div class="aga-modal import-modal">
             <div class="modal-header">
                 <div class="modal-title" id="importModalTitle">Məlumat İdxalı (CSV / TXT)</div>
                 <button class="btn-close" onclick="App.closeImportModal()">&times;</button>
@@ -115,6 +151,20 @@
             <div class="modal-footer">
                 <button class="btn btn-primary" id="btnExecuteImport">İdxal et</button>
                 <button class="btn btn-secondary" onclick="App.closeImportModal()">Bağla</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="aga-modal-backdrop" id="journalModalBackdrop" style="display:none;">
+        <div class="aga-modal journal-modal">
+            <div class="modal-header">
+                <div class="modal-title">✍️ Yeni Yevmiyyə Qeydi</div>
+                <button class="btn-close" onclick="App.closeJournalModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="journalModalBody"></div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" id="btnSaveJournal">Yadda saxla</button>
+                <button class="btn btn-secondary" onclick="App.closeJournalModal()">Bağla</button>
             </div>
         </div>
     </div>

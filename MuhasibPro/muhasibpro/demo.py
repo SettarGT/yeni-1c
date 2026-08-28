@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1C:Jet Nümunə Məlumatlar Generatoru (Demo Data Generator).
+"""AGA Nümunə Məlumatlar Generatoru (Demo Data Generator).
 KonfigürasyonaGöreRapor.txt konfiqurasiyasına uyğun zəngin nümunə şirkət və sənədlər.
 """
 
@@ -9,13 +9,66 @@ from . import documents
 from . import core
 
 
+def seed_setup_data(conn):
+    """Yeni (təmiz) şirkət üçün yalnız REFERANS soraqçaları yazır.
+
+    Bunlar istifadəçinin öz məlumatı deyil, sistemin işləməsi üçün lazım olan
+    standart soraqçalardır: valyutalar, ölçü vahidləri, ƏDV dərəcələri,
+    qiymət növləri. Şirkət, anbar, məhsul, kontragent — hamısı təmiz qalır.
+    """
+    with db.transaction(conn):
+        # Əgər artıq yüklənibsə, təkrar yükləmə (idempotent)
+        existing = conn.execute("SELECT COUNT(*) c FROM cat_currencies").fetchone()["c"]
+        if existing > 0:
+            return
+
+        # Valyutalar
+        for code, desc, full, rate in (
+            ("AZN", "AZN", "Azərbaycan Manatı", 1.0),
+            ("USD", "USD", "ABŞ Dolları", 1.7000),
+            ("EUR", "EUR", "Avro", 1.8500),
+            ("TRY", "TRY", "Türk Lirəsi", 0.0450),
+        ):
+            catalogs.save_catalog_item(conn, "Currencies", {
+                "code": code, "description": desc, "description_full": full,
+                "rate": rate, "repetition": 1,
+            })
+
+        # Ölçü vahidləri
+        for code, desc in (
+            ("000000001", "ədəd"),
+            ("000000002", "kq"),
+            ("000000003", "qutu"),
+            ("000000004", "metr"),
+        ):
+            catalogs.save_catalog_item(conn, "Units", {"code": code, "description": desc})
+
+        # ƏDV dərəcələri
+        for code, desc, rate in (
+            ("18", "ƏDV 18%", 18.0),
+            ("00", "ƏDV 0%", 0.0),
+            ("EX", "ƏDV-siz", 0.0),
+        ):
+            catalogs.save_catalog_item(conn, "VATRates", {"code": code, "description": desc, "rate": rate})
+
+        # Qiymət növləri
+        catalogs.save_catalog_item(conn, "PriceTypes", {"code": "RET", "description": "Pərakəndə"})
+        catalogs.save_catalog_item(conn, "PriceTypes", {"code": "WHO", "description": "Topdan"})
+
+
 def seed_demo_data(conn):
     """Nümunə şirkət, soraqçalar və təsdiqlənmiş sənədlər toplusunu bazaya yazır."""
     with db.transaction(conn):
+        # Əvvəlcə referans soraqçaları yüklə (idempotent)
+        seed_setup_data(conn)
         # Əgər artıq məlumat varsa, təkrar yükləmə
         existing = conn.execute("SELECT COUNT(*) c FROM cat_companies").fetchone()["c"]
         if existing > 0:
             return
+
+        def get_id(table, code):
+            row = conn.execute(f"SELECT id FROM {table} WHERE code = ?", (code,)).fetchone()
+            return row["id"] if row else None
 
         # 1. Şirkət (Company)
         comp = catalogs.save_catalog_item(conn, "Companies", {
@@ -29,26 +82,26 @@ def seed_demo_data(conn):
             "tax_office": "Bakı Şəhəri Kiçik Sahibkarlıqla İş Baş İdarəsi",
         })
 
-        # 2. Valyutalar (Currencies)
-        c_azn = catalogs.save_catalog_item(conn, "Currencies", {"code": "AZN", "description": "AZN", "description_full": "Azərbaycan Manatı", "rate": 1.0, "repetition": 1})
-        c_usd = catalogs.save_catalog_item(conn, "Currencies", {"code": "USD", "description": "USD", "description_full": "ABŞ Dolları", "rate": 1.7000, "repetition": 1})
-        c_eur = catalogs.save_catalog_item(conn, "Currencies", {"code": "EUR", "description": "EUR", "description_full": "Avro", "rate": 1.8500, "repetition": 1})
-        c_try = catalogs.save_catalog_item(conn, "Currencies", {"code": "TRY", "description": "TRY", "description_full": "Türk Lirəsi", "rate": 0.0450, "repetition": 1})
+        # 2. Valyutalar (Currencies) — kodla götür
+        c_azn = {"id": get_id("cat_currencies", "AZN")}
+        c_usd = {"id": get_id("cat_currencies", "USD")}
+        c_eur = {"id": get_id("cat_currencies", "EUR")}
+        c_try = {"id": get_id("cat_currencies", "TRY")}
 
         # 3. Ölçü Vahidləri (Units)
-        u_pcs = catalogs.save_catalog_item(conn, "Units", {"code": "000000001", "description": "ədəd"})
-        u_kg = catalogs.save_catalog_item(conn, "Units", {"code": "000000002", "description": "kq"})
-        u_box = catalogs.save_catalog_item(conn, "Units", {"code": "000000003", "description": "qutu"})
-        u_m = catalogs.save_catalog_item(conn, "Units", {"code": "000000004", "description": "metr"})
+        u_pcs = {"id": get_id("cat_units", "000000001")}
+        u_kg = {"id": get_id("cat_units", "000000002")}
+        u_box = {"id": get_id("cat_units", "000000003")}
+        u_m = {"id": get_id("cat_units", "000000004")}
 
         # 4. ƏDV Dərəcələri (VAT Rates)
-        vr_18 = catalogs.save_catalog_item(conn, "VATRates", {"code": "18", "description": "ƏDV 18%", "rate": 18.0})
-        vr_0 = catalogs.save_catalog_item(conn, "VATRates", {"code": "00", "description": "ƏDV 0%", "rate": 0.0})
-        vr_none = catalogs.save_catalog_item(conn, "VATRates", {"code": "EX", "description": "ƏDV-siz", "rate": 0.0})
+        vr_18 = {"id": get_id("cat_vat_rates", "18")}
+        vr_0 = {"id": get_id("cat_vat_rates", "00")}
+        vr_none = {"id": get_id("cat_vat_rates", "EX")}
 
         # 5. Qiymət Növləri (Price Types)
-        pt_retail = catalogs.save_catalog_item(conn, "PriceTypes", {"code": "RET", "description": "Pərakəndə"})
-        pt_wholesale = catalogs.save_catalog_item(conn, "PriceTypes", {"code": "WHO", "description": "Topdan"})
+        pt_retail = {"id": get_id("cat_price_types", "RET")}
+        pt_wholesale = {"id": get_id("cat_price_types", "WHO")}
 
         # 6. Anbarlar (Warehouses)
         wh_main = catalogs.save_catalog_item(conn, "Warehouses", {"code": "WH-01", "description": "Mərkəzi Anbar", "address": "Bakı ş., Dərnəgül şosesi 14"})

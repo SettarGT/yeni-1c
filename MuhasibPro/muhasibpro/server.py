@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""1C:Jet HTTP Server və REST API.
+"""AGA HTTP Server və REST API.
 KonfigürasyonaGöreRapor.txt konfiqurasiyasına uyğun tam veb server.
 """
 
@@ -20,12 +20,18 @@ from . import export
 from . import importer
 from . import demo
 from . import core
+from . import accounting
+from . import storage
 
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
 
+# --- Giriş (login) məlumatları ---
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "0103100929settar"
+
 
 class JetRequestHandler(http.server.BaseHTTPRequestHandler):
-    """1C:Jet REST API və Statik Fayllar İşləyicisi."""
+    """AGA REST API və Statik Fayllar İşləyicisi."""
 
     def log_message(self, format, *args):
         # Yalnız xətaları və ya xüsusi sorğuları konsola yaz
@@ -61,13 +67,18 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def _company_conn(self, q_params):
+        """Sorğudakı `company` parametrinə görə şirkət bazasını qaytarır."""
+        cid = q_params.get("company")
+        if not cid:
+            return None
+        return self.server.store.get_conn(cid)
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
         q_params = {k: v[0] for k, v in query.items()}
-
-        conn = self.server.db_conn
 
         # Statik fayllar
         if path == "/" or path == "/index.html":
@@ -78,6 +89,26 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
             return
         elif path.startswith("/app.js") or path.startswith("/web/app.js"):
             self.serve_file(os.path.join(WEB_DIR, "app.js"), "application/javascript; charset=utf-8")
+            return
+        elif path.startswith("/logo.png") or path.startswith("/web/logo.png"):
+            self.serve_file(os.path.join(WEB_DIR, "logo.png"), "image/png")
+            return
+
+        # Şirkət tələb etməyən endpointlər
+        if path == "/api/info":
+            self.send_json({"success": True, "data": {
+                "app": "AGA",
+                "version": "2.0.0",
+                "data_dir": self.server.store.data_dir,
+            }})
+            return
+        if path == "/api/companies":
+            self.send_json({"success": True, "companies": self.server.store.list()})
+            return
+
+        conn = self._company_conn(q_params)
+        if conn is None:
+            self.send_json({"success": False, "error": "Şirkət seçilməyib"}, 401)
             return
 
         # -------------------------------------------------------------
@@ -182,6 +213,10 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"success": True, "price": prc})
                 return
 
+            elif path.startswith("/api/accounting/"):
+                self._handle_accounting_get(path, q_params)
+                return
+
         except Exception as ex:
             self.send_json({"success": False, "error": str(ex)}, 500)
             return
@@ -191,6 +226,8 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+        q_params = {k: v[0] for k, v in query.items()}
         length = int(self.headers.get("Content-Length", 0))
         raw_body = self.rfile.read(length) if length > 0 else b"{}"
 
@@ -199,7 +236,29 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             payload = {}
 
-        conn = self.server.db_conn
+        # Şirkət tələb etməyən endpointlər
+        if path == "/api/login":
+            username = (payload.get("username") or "").strip()
+            password = payload.get("password") or ""
+            if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
+                self.send_json({"success": True, "token": "ok", "username": username})
+            else:
+                self.send_json({"success": False, "error": "İstifadəçi adı və ya şifrə yanlışdır"}, 401)
+            return
+
+        if path == "/api/companies":
+            name = payload.get("name", "")
+            try:
+                comp = self.server.store.create(name)
+                self.send_json({"success": True, "company": comp})
+            except Exception as ex:
+                self.send_json({"success": False, "error": str(ex)}, 400)
+            return
+
+        conn = self._company_conn(q_params)
+        if conn is None:
+            self.send_json({"success": False, "error": "Şirkət seçilməyib"}, 401)
+            return
 
         try:
             if path == "/api/demo/seed":
@@ -255,16 +314,51 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.send_json({"success": True, "report": res})
                 return
 
+            elif path == "/api/accounting/journal":
+                accounting.save_manual_journal(conn, payload)
+                self.send_json({"success": True, "message": "Yevmiyyə qeydi saxlanıldı"})
+                return
+
         except Exception as ex:
             self.send_json({"success": False, "error": str(ex)}, 500)
             return
 
         self.send_json({"success": False, "error": "Endpoint tapılmadı"}, 404)
 
+    def _handle_accounting_get(self, path, q_params):
+        """Mühasibat hesabatları üçün GET sorğuları."""
+        conn = self._company_conn(q_params)
+        if conn is None:
+            self.send_json({"success": False, "error": "Şirkət seçilməyib"}, 401)
+            return
+        date_from = q_params.get("date_from", "")
+        date_to = q_params.get("date_to", "")
+
+        if path == "/api/accounting/chart":
+            self.send_json({"success": True, "accounts": accounting.get_accounts(conn)})
+        elif path == "/api/accounting/trial-balance":
+            self.send_json({"success": True, "report": accounting.get_trial_balance(conn, date_from, date_to)})
+        elif path == "/api/accounting/ledger":
+            acc = q_params.get("account", "")
+            self.send_json({"success": True, "report": accounting.get_general_ledger(conn, acc, date_from, date_to)})
+        elif path == "/api/accounting/balance-sheet":
+            self.send_json({"success": True, "report": accounting.get_balance_sheet(conn, date_to)})
+        elif path == "/api/accounting/income-statement":
+            self.send_json({"success": True, "report": accounting.get_income_statement(conn, date_from, date_to)})
+        elif path == "/api/accounting/journal":
+            self.send_json({"success": True, "items": accounting.get_journal(conn, date_from, date_to)})
+        else:
+            self.send_json({"success": False, "error": "Endpoint tapılmadı"}, 404)
+
     def do_DELETE(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        conn = self.server.db_conn
+        query = urllib.parse.parse_qs(parsed.query)
+        q_params = {k: v[0] for k, v in query.items()}
+        conn = self._company_conn(q_params)
+        if conn is None:
+            self.send_json({"success": False, "error": "Şirkət seçilməyib"}, 401)
+            return
 
         try:
             if path.startswith("/api/catalogs/"):
@@ -306,7 +400,7 @@ class JetRequestHandler(http.server.BaseHTTPRequestHandler):
         return {
             "configuration": {
                 "name": "JetTr",
-                "synonym": "1C:Jet (Türkçe / Azərbaycanca)",
+                "synonym": "AGA (Türkçe / Azərbaycanca)",
                 "vendor": "1Ci (1C International)",
                 "version": "1.0.3.1",
             },
@@ -385,19 +479,26 @@ class ReusableTCPServer(socketserver.TCPServer):
 
 
 def serve(db_path, port=8765, host="0.0.0.0", open_browser=False):
-    """Serveri işə salır və verilənlər bazasını inisializasiya edir."""
-    conn = db.get_connection(db_path)
-    db.init_db(conn)
+    """Serveri işə salır.
 
-    # Nümunə məlumatları avtomatik yüklə
-    demo.seed_demo_data(conn)
+    db_path artıq birbaşa baza faylı deyil, verilənlər QOVLUĞUDUR.
+    Hər şirkət bu qovluqda ayrıca .db faylında saxlanılır.
+    """
+    # data qovluğu kimi istifadə olunur
+    data_dir = db_path
+    if data_dir.endswith(".db"):
+        data_dir = os.path.dirname(data_dir) or data_dir
+    os.makedirs(data_dir, exist_ok=True)
+
+    store = storage.CompanyStore(data_dir)
 
     server = ReusableTCPServer((host, port), JetRequestHandler)
-    server.db_conn = conn
+    server.store = store
+    server.db_conn = None  # hər sorğuda şirkət bazası açılır
 
     url = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}/"
-    print(f"[*] 1C:Jet Veb Server işə düşdü: {url}")
-    print(f"[*] Verilənlər bazası: {db_path}")
+    print(f"[*] AGA Veb Server işə düşdü: {url}")
+    print(f"[*] Verilənlər qovluğu: {data_dir}")
 
     if open_browser:
         try:
@@ -410,5 +511,4 @@ def serve(db_path, port=8765, host="0.0.0.0", open_browser=False):
     except KeyboardInterrupt:
         print("\n[*] Server dayandırıldı.")
     finally:
-        conn.close()
         server.server_close()

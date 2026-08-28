@@ -1,10 +1,10 @@
 @echo off
 setlocal enabledelayedexpansion
-title 1C:Jet (Turkce / Azerbaycanca) - ERP Sistemi
+title AGA Muhaasibat - ERP Sistemi
 
 echo ============================================================
-echo   1C:Jet (Turkce / Azerbaycanca) ERP Sistemi
-echo   KonfigurasyonaGoreRapor.txt esasinda qurulmusdur
+echo   AGA Muhaasibat ERP Sistemi
+echo   Azarbaycan qanunvericiliyine uygun muhasibat
 echo ============================================================
 echo.
 
