@@ -1,12 +1,19 @@
 @echo off
 chcp 65001 >nul
-title MuhasibPro
-cd /d "%~dp0"
+title 1C:Jet (Türkçe / Azərbaycanca) - İşə Salma
+
+echo ===================================================
+echo   1C:Jet ERP Sistemi
+echo   KonfigürasyonaGöreRapor.txt əsasında
+echo ===================================================
+echo.
+
 where python >nul 2>nul
-if errorlevel 1 (
-    echo [XƏTA] Python tapilmadi: https://www.python.org/downloads/windows/
+if %ERRORLEVEL% NEQ 0 (
+    echo [XƏTA] Python tapılmadı!
     pause
     exit /b 1
 )
-python MuhasibPro.py %*
+
+python MuhasibPro.py
 pause

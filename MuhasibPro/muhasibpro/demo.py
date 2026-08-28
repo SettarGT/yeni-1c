@@ -1,279 +1,270 @@
 # -*- coding: utf-8 -*-
-"""Nümunə məlumat bazası - proqramı ilk açılışda dolu və işlək görmək üçün.
-
-Bütün əməliyyatlar 2026-cı il üzrə real Azərbaycan qaydalarına uyğun yaradılır:
-alış/satış fakturaları, bank və kassa ödənişləri, aylıq əmək haqqı, vergilər,
-amortizasiya və dövrün bağlanması.
+"""1C:Jet Nümunə Məlumatlar Generatoru (Demo Data Generator).
+KonfigürasyonaGöreRapor.txt konfiqurasiyasına uyğun zəngin nümunə şirkət və sənədlər.
 """
 
-import random
-from datetime import date, timedelta
-
-from . import azrules, core, db, documents as D
-
-SUPPLIERS = [
-    ("TexnoTop MMC", "1405293811", "Bakı, Nəsimi r., Ə.Rəcəbli 12", "texnotop@mail.az"),
-    ("Bakı Ofis Təchizatı", "1702445612", "Bakı, Yasamal r., Şərifzadə 88", "info@bot.az"),
-    ("Caspian Logistics ASC", "2001339977", "Bakı, Qaradağ r., Sənaye qəs.", "log@caspian.az"),
-]
-
-CUSTOMERS = [
-    ("Azər Enerji Təmir MMC", "1905667733", "Bakı, Nizami r., Q.Qarayev 45", "azer@energy.az"),
-    ("Gəncə Market Şəbəkəsi", "2301887644", "Gəncə, Nizami küç. 3", "ganja@market.az"),
-    ("Sumqayıt Tikinti ASC", "2609112233", "Sumqayıt, 18-ci məhəllə", "st@tikinti.az"),
-    ("Muhasib Xidmət MMC", "3001223344", "Bakı, Səbail r., İstiqlaliyyət 8", "mh@xidmet.az"),
-]
-
-ITEMS = [
-    ("Monitor Dell 24\"", "əd", "goods", 320.00, 245.00),
-    ("Noutbuk HP ProBook", "əd", "goods", 1850.00, 1520.00),
-    ("Lazer printer", "əd", "goods", 480.00, 380.00),
-    ("UPS 1500VA", "əd", "goods", 265.00, 205.00),
-    ("Ofis kreslosu", "əd", "goods", 210.00, 158.00),
-    ("Kabel UTP (100m)", "rulon", "material", 95.00, 68.00),
-    ("Kompüter quraşdırılması", "xidmət", "service", 60.00, 0.0),
-    ("Mühasibatlıq müşavirə", "saat", "service", 80.00, 0.0),
-]
-
-EMPLOYEES = [
-    ("Əliyeva Nigar", "Mühasib", "Mühasibatlıq", 1600.00, "main"),
-    ("Məmmədov Rəşad", "Direktor", "Rəhbərlik", 3500.00, "main"),
-    ("Həsənov Tural", "Satış meneceri", "Satış", 1200.00, "main"),
-    ("Quliyeva Aynur", "Kassir", "Maliyyə", 850.00, "main"),
-]
+from . import db
+from . import catalogs
+from . import documents
+from . import core
 
 
-def _iso(d):
-    return d.isoformat()
+def seed_demo_data(conn):
+    """Nümunə şirkət, soraqçalar və təsdiqlənmiş sənədlər toplusunu bazaya yazır."""
+    with db.transaction(conn):
+        # Əgər artıq məlumat varsa, təkrar yükləmə
+        existing = conn.execute("SELECT COUNT(*) c FROM cat_companies").fetchone()["c"]
+        if existing > 0:
+            return
 
+        # 1. Şirkət (Company)
+        comp = catalogs.save_catalog_item(conn, "Companies", {
+            "code": "000000001",
+            "description": "Azəri Ticarət MMC",
+            "legal_name": "Azəri Ticarət Məhdud Məsuliyyətli Cəmiyyəti",
+            "tin": "1302456781",
+            "address": "Bakı şəhəri, Nizami küçəsi 45",
+            "phone": "+994 12 498 00 11",
+            "email": "info@azeritrade.az",
+            "tax_office": "Bakı Şəhəri Kiçik Sahibkarlıqla İş Baş İdarəsi",
+        })
 
-def seed(conn):
-    random.seed(2026)
-    if conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] > 0:
-        return {"skipped": True, "reason": "Bazada artıq sənədlər var."}
+        # 2. Valyutalar (Currencies)
+        c_azn = catalogs.save_catalog_item(conn, "Currencies", {"code": "AZN", "description": "AZN", "description_full": "Azərbaycan Manatı", "rate": 1.0, "repetition": 1})
+        c_usd = catalogs.save_catalog_item(conn, "Currencies", {"code": "USD", "description": "USD", "description_full": "ABŞ Dolları", "rate": 1.7000, "repetition": 1})
+        c_eur = catalogs.save_catalog_item(conn, "Currencies", {"code": "EUR", "description": "EUR", "description_full": "Avro", "rate": 1.8500, "repetition": 1})
+        c_try = catalogs.save_catalog_item(conn, "Currencies", {"code": "TRY", "description": "TRY", "description_full": "Türk Lirəsi", "rate": 0.0450, "repetition": 1})
 
-    # ---- Təşkilat ----
-    conn.execute("UPDATE organizations SET name=?, full_name=?, tin=?, address=?, "
-                 "phone=?, director=?, accountant=?, bank_name=?, iban=? WHERE id=1",
-                 ("Xəzər Ticarət MMC", "«Xəzər Ticarət» Məhdud Məsuliyyətli Cəmiyyəti",
-                  "1400123456", "Bakı ş., Nəsimi r., M.Xiyabani 24",
-                  "+994 12 555 33 22", "Məmmədov Rəşad", "Əliyeva Nigar",
-                  "Kapital Bank ASC", "AZ85NABZ01360100001234567890"))
-    conn.commit()
+        # 3. Ölçü Vahidləri (Units)
+        u_pcs = catalogs.save_catalog_item(conn, "Units", {"code": "000000001", "description": "ədəd"})
+        u_kg = catalogs.save_catalog_item(conn, "Units", {"code": "000000002", "description": "kq"})
+        u_box = catalogs.save_catalog_item(conn, "Units", {"code": "000000003", "description": "qutu"})
+        u_m = catalogs.save_catalog_item(conn, "Units", {"code": "000000004", "description": "metr"})
 
-    # ---- İstinad məlumatları ----
-    for name, tin, addr, mail in SUPPLIERS:
-        conn.execute("INSERT INTO counterparties(code,name,tin,kind,address,email) "
-                     "VALUES(?,?,?,?,?,?)",
-                     (db.next_code(conn, "counterparties"), name, tin, "supplier",
-                      addr, mail))
-    for name, tin, addr, mail in CUSTOMERS:
-        conn.execute("INSERT INTO counterparties(code,name,tin,kind,address,email) "
-                     "VALUES(?,?,?,?,?,?)",
-                     (db.next_code(conn, "counterparties"), name, tin, "customer",
-                      addr, mail))
-    for name, unit, kind, price, cost in ITEMS:
-        conn.execute("INSERT INTO items(code,name,unit,kind,price_minor,cost_minor,vat_rate) "
-                     "VALUES(?,?,?,?,?,?,0.18)",
-                     (db.next_code(conn, "items"), name, unit, kind,
-                      db.to_minor(price), db.to_minor(cost)))
-    for name, pos, dep, salary, wt in EMPLOYEES:
-        conn.execute("INSERT INTO employees(code,name,position,department,salary_minor,"
-                     "work_type,sector,hire_date) VALUES(?,?,?,?,?,?,'private_non_oil',"
-                     "'2024-03-01')",
-                     (db.next_code(conn, "employees"), name, pos, dep,
-                      db.to_minor(salary), wt))
-    conn.commit()
+        # 4. ƏDV Dərəcələri (VAT Rates)
+        vr_18 = catalogs.save_catalog_item(conn, "VATRates", {"code": "18", "description": "ƏDV 18%", "rate": 18.0})
+        vr_0 = catalogs.save_catalog_item(conn, "VATRates", {"code": "00", "description": "ƏDV 0%", "rate": 0.0})
+        vr_none = catalogs.save_catalog_item(conn, "VATRates", {"code": "EX", "description": "ƏDV-siz", "rate": 0.0})
 
-    suppliers = [db.row_to_dict(r) for r in
-                 conn.execute("SELECT * FROM counterparties WHERE kind='supplier'").fetchall()]
-    customers = [db.row_to_dict(r) for r in
-                 conn.execute("SELECT * FROM counterparties WHERE kind='customer'").fetchall()]
-    items = [db.row_to_dict(r) for r in conn.execute("SELECT * FROM items").fetchall()]
-    employees = [db.row_to_dict(r) for r in conn.execute("SELECT * FROM employees").fetchall()]
-    goods = [i for i in items if i["kind"] in ("goods", "material")]
-    services = [i for i in items if i["kind"] == "service"]
+        # 5. Qiymət Növləri (Price Types)
+        pt_retail = catalogs.save_catalog_item(conn, "PriceTypes", {"code": "RET", "description": "Pərakəndə"})
+        pt_wholesale = catalogs.save_catalog_item(conn, "PriceTypes", {"code": "WHO", "description": "Topdan"})
 
-    # ---- Başlanğıc qalıqlar (01.01.2026) ----
-    conn.execute("DELETE FROM opening_balances")
-    for acc, dt, ct in [("51", 150000.00, 0), ("50.1", 2500.00, 0),
-                        ("85", 0, 80000.00)]:
-        conn.execute("INSERT INTO opening_balances(org_id,account,dt,ct,note) "
-                     "VALUES(1,?,?,?,'Başlanğıc qalıq 01.01.2026')",
-                     (acc, db.to_minor(dt), db.to_minor(ct)))
-    # Anbar qalığı nomenklatura üzrə (analitika ilə)
-    start_stock = {1: 20, 2: 8, 3: 12, 4: 15, 5: 10, 6: 10}
-    stock_value = 0.0
-    for it in items:
-        if it["id"] not in start_stock or it["kind"] == "service":
-            continue
-        qty = start_stock[it["id"]]
-        val = qty * db.to_major(it["cost_minor"])
-        stock_value += val
-        conn.execute("INSERT INTO opening_balances(org_id,account,dt,ct,item,wh,note) "
-                     "VALUES(1,'41.1',?,?,?,1,'Başlanğıc anbar qalığı')",
-                     (db.to_minor(val), 0, it["id"]))
-    conn.execute("INSERT INTO opening_balances(org_id,account,dt,ct,note) "
-                 "VALUES(1,'88.2',0,?,'Başlanğıc qalıq 01.01.2026')",
-                 (db.to_minor(2500.00 + 150000.00 + stock_value - 80000.00),))
-    conn.commit()
+        # 6. Anbarlar (Warehouses)
+        wh_main = catalogs.save_catalog_item(conn, "Warehouses", {"code": "WH-01", "description": "Mərkəzi Anbar", "address": "Bakı ş., Dərnəgül şosesi 14"})
+        wh_branch = catalogs.save_catalog_item(conn, "Warehouses", {"code": "WH-02", "description": "Nizami Filialı Anbarı", "address": "Bakı ş., Nizami k. 45"})
 
-    def make(dt, doc_type, data, party=None, post=True):
-        num = db.next_number(conn, doc_type, dt)
-        did = D.save_document(conn, doc_type, num, dt, 1, party,
-                              data.pop("_comment", ""), data)
-        if post:
-            D.post_document(conn, did)
-        return did
+        # 7. Kassa və Bank Hesabları
+        cash_main = catalogs.save_catalog_item(conn, "CashAccounts", {"description": "Mərkəzi Kassa AZN", "currency_id": c_azn["id"], "company_id": comp["id"]})
+        bank_kapital = catalogs.save_catalog_item(conn, "BankAccounts", {
+            "description": "Kapital Bank AZN Hesabı",
+            "account_number": "22801000000000123456",
+            "iban": "AZ21NABZ01350100000000123456",
+            "bank": "Kapital Bank ASC",
+            "swift": "NABZAZ2X",
+            "currency_id": c_azn["id"],
+            "company_id": comp["id"],
+        })
+        bank_abb = catalogs.save_catalog_item(conn, "BankAccounts", {
+            "description": "ABB Bank AZN Hesabı",
+            "account_number": "38019440023456789012",
+            "iban": "AZ45IBAZ38019440023456789012",
+            "bank": "Azərbaycan Beynəlxalq Bankı",
+            "swift": "IBAZAZ2X",
+            "currency_id": c_azn["id"],
+            "company_id": comp["id"],
+        })
 
-    # ---- Əsas vəsaitlər ----
-    make("2026-01-08", "fa_receipt", {
-        "name": "Yük avtomobili (anbar)", "inv_no": "EV-0001", "group_code": "01.5",
-        "cost": 24000.00, "vat": 0, "useful_months": 60, "start_date": "2026-01-01",
-        "_comment": "Anbar üçün avtomobil"}, party=suppliers[2]["id"])
-    make("2026-01-08", "fa_receipt", {
-        "name": "Server otağı avadanlığı", "inv_no": "EV-0002", "group_code": "01.4",
-        "cost": 9600.00, "vat": 0, "useful_months": 48, "start_date": "2026-01-01",
-        "_comment": "İT avadanlığı"}, party=suppliers[0]["id"])
+        # 8. Məhsullar (Products)
+        p_laptop = catalogs.save_catalog_item(conn, "Products", {
+            "code": "000000001", "description": "Noutbuk ASUS VivoBook 15",
+            "detailed_description": "Intel Core i5, 16GB RAM, 512GB SSD",
+            "product_type": "Inventory", "unit_id": u_pcs["id"], "vat_rate_id": vr_18["id"],
+        })
+        p_monitor = catalogs.save_catalog_item(conn, "Products", {
+            "code": "000000002", "description": "Monitor Dell UltraSharp 27",
+            "detailed_description": "4K IPS, USB-C, 60Hz",
+            "product_type": "Inventory", "unit_id": u_pcs["id"], "vat_rate_id": vr_18["id"],
+        })
+        p_printer = catalogs.save_catalog_item(conn, "Products", {
+            "code": "000000003", "description": "Lazer Printer HP LaserJet Pro M404",
+            "detailed_description": "Monoxrom şəbəkə printeri",
+            "product_type": "Inventory", "unit_id": u_pcs["id"], "vat_rate_id": vr_18["id"],
+        })
+        p_keyboard = catalogs.save_catalog_item(conn, "Products", {
+            "code": "000000004", "description": "Simsiz Dəst Logitech MK270 (Klaviatura + Siçan)",
+            "detailed_description": "Wireless 2.4GHz dəst",
+            "product_type": "Inventory", "unit_id": u_pcs["id"], "vat_rate_id": vr_18["id"],
+        })
+        p_paper = catalogs.save_catalog_item(conn, "Products", {
+            "code": "000000005", "description": "Ofis Kağızı Double A A4 80g (5x500 vərəq)",
+            "detailed_description": "A4 ağ ofis kağızı qutu",
+            "product_type": "Inventory", "unit_id": u_box["id"], "vat_rate_id": vr_18["id"],
+        })
+        p_service = catalogs.save_catalog_item(conn, "Products", {
+            "code": "000000006", "description": "Şəbəkə və İT Quraşdırma Xidməti",
+            "detailed_description": "Ofis İT infrastrukturunun qurulması",
+            "product_type": "Service", "unit_id": u_pcs["id"], "vat_rate_id": vr_18["id"],
+        })
 
-    months = [("2026-01", 28), ("2026-02", 26), ("2026-03", 30), ("2026-04", 29),
-              ("2026-05", 30), ("2026-06", 27), ("2026-07", 31)]
+        # Qiymətlər (Prices InfoReg)
+        core.set_product_price(conn, pt_retail["id"], p_laptop["id"], 1450.00)
+        core.set_product_price(conn, pt_wholesale["id"], p_laptop["id"], 1250.00)
 
-    for period, last_day in months:
-        year, mon = period.split("-")
-        first = "%s-%s-01" % (year, mon)
-        last = "%s-%s-%02d" % (year, mon, last_day)
+        core.set_product_price(conn, pt_retail["id"], p_monitor["id"], 650.00)
+        core.set_product_price(conn, pt_wholesale["id"], p_monitor["id"], 550.00)
 
-        def day(lo=1, hi=None):
-            return "%s-%s-%02d" % (year, mon, random.randint(lo, hi or last_day))
+        core.set_product_price(conn, pt_retail["id"], p_printer["id"], 480.00)
+        core.set_product_price(conn, pt_wholesale["id"], p_printer["id"], 410.00)
 
-        # ---------------- 1. Satışlar (əvvəl planlaşdırılır) ----------------
-        sold = {}
-        month_sales = 0.0
-        for _ in range(random.randint(11, 16)):
-            cust = random.choice(customers)
-            lines = []
-            for _ in range(random.randint(1, 3)):
-                if random.random() < 0.30:
-                    it = random.choice(services)
-                    qty = random.randint(5, 25)
-                else:
-                    it = random.choice(goods)
-                    qty = random.randint(2, 7)
-                    sold[it["id"]] = sold.get(it["id"], 0) + qty
-                lines.append({"item_id": it["id"], "qty": qty,
-                              "price": db.to_major(it["price_minor"]),
-                              "vat_rate": 0.18})
-            did = make(day(10), "sale", {"vat_included": False, "wh_id": 1,
-                                         "lines": lines,
-                                         "_comment": "%s - satış" % cust["name"]},
-                       party=cust["id"])
-            month_sales += db.to_major(D.get_document(conn, did)["total_minor"])
+        core.set_product_price(conn, pt_retail["id"], p_keyboard["id"], 55.00)
+        core.set_product_price(conn, pt_wholesale["id"], p_keyboard["id"], 45.00)
 
-        # ---------------- 2. Alışlar (satılan həcmi örtür) ----------------
-        unpaid = []
-        by_id = {i["id"]: i for i in items}
-        for item_id, qty in sorted(sold.items()):
-            need = int(qty * random.uniform(1.00, 1.30)) + random.randint(0, 2)
-            it = by_id[item_id]
-            while need > 0:
-                take = min(need, random.randint(8, 18))
-                need -= take
-                sup = random.choice(suppliers)
-                doc = {"vat_included": False, "wh_id": 1,
-                       "lines": [{"item_id": item_id, "qty": take,
-                                  "price": db.to_major(it["cost_minor"]),
-                                  "vat_rate": 0.18}],
-                       "_comment": "%s - alış" % sup["name"]}
-                did = make(day(1, 9), "purchase", doc, party=sup["id"])
-                total = db.to_major(D.get_document(conn, did)["total_minor"])
-                if random.random() < 0.85:
-                    make(day(1, 12), "payment_out", {
-                        "amount": total, "kind": "supplier", "bank_id": 1,
-                        "purpose": "Alış üzrə ödəniş", "_comment": sup["name"]},
-                        party=sup["id"])
-                else:
-                    unpaid.append((sup, total))
-        for sup, total in unpaid:
-            make(last, "payment_out", {
-                "amount": total, "kind": "supplier", "bank_id": 1,
-                "purpose": "Alış üzrə ödəniş (möhlet)", "_comment": sup["name"]},
-                party=sup["id"])
+        core.set_product_price(conn, pt_retail["id"], p_paper["id"], 38.00)
+        core.set_product_price(conn, pt_wholesale["id"], p_paper["id"], 32.00)
 
-        # ---------------- 3. Alıcılardan daxilolmalar (~93%) ----------------
-        remaining = round(month_sales * random.uniform(0.93, 0.98), 2)
-        n_pay = random.randint(3, 6)
-        for i in range(n_pay):
-            left = n_pay - i
-            amt = round(remaining / left, 2) if left > 1 else round(remaining, 2)
-            remaining = round(remaining - amt, 2)
-            if amt <= 0:
-                continue
-            cust = random.choice(customers)
-            make(day(12), "payment_in", {"amount": amt, "kind": "customer",
-                                         "bank_id": 1, "purpose": "Satış üzrə ödəniş",
-                                         "_comment": cust["name"]}, party=cust["id"])
+        core.set_product_price(conn, pt_retail["id"], p_service["id"], 300.00)
+        core.set_product_price(conn, pt_wholesale["id"], p_service["id"], 250.00)
 
-        # ---------------- 4. Kommunal və inzibati xərclər ----------------
-        for label, amt in (("Elektrik enerjisi", round(random.uniform(180, 420), 2)),
-                           ("İnternet və rabitə", round(random.uniform(60, 140), 2)),
-                           ("Kanselyariya ləvazimatları", round(random.uniform(40, 120), 2)),
-                           ("Ofisin icarə haqqı", 900.00)):
-            make(day(), "manual", {"lines": [{"dt": "26", "ct": "51", "amount": amt,
-                                              "note": label}], "_comment": label})
+        # 9. Kontragentlər (Counterparties)
+        s_global = catalogs.save_catalog_item(conn, "Counterparties", {
+            "code": "000000001", "description": "Global Tech Import MMC",
+            "legal_name": "Global Tech Import MMC", "customer": 0, "supplier": 1,
+            "tin": "1400293811", "phone": "+994 12 555 11 22", "address": "Bakı ş., Nərimanov r.",
+        })
+        s_delta = catalogs.save_catalog_item(conn, "Counterparties", {
+            "code": "000000002", "description": "Delta Distribüsiya MMC",
+            "legal_name": "Delta Distribüsiya MMC", "customer": 0, "supplier": 1,
+            "tin": "2001928471", "phone": "+994 12 444 33 22", "address": "Bakı ş., Xətai r.",
+        })
 
-        # ---------------- 5. Əmək haqqı ----------------
-        make(last, "payroll", {"period": period,
-                               "rows": [{"emp_id": e["id"],
-                                         "gross": db.to_major(e["salary_minor"])}
-                                        for e in employees],
-                               "_comment": "%s əmək haqqı" % period})
-        prow = conn.execute(
-            "SELECT data FROM documents WHERE doc_type='payroll' AND doc_date=? "
-            "ORDER BY id DESC LIMIT 1", (last,)).fetchone()
-        import json as _json
-        pdata = _json.loads(prow["data"]) if prow else {}
-        make(last, "payroll_payment", {
-            "source": "bank", "bank_id": 1,
-            "rows": [{"emp_id": r["emp_id"], "net": r["calc"]["net"]}
-                     for r in pdata.get("rows", [])],
-            "_comment": "%s əmək haqqının ödənilməsi" % period})
+        c_khazar = catalogs.save_catalog_item(conn, "Counterparties", {
+            "code": "000000003", "description": "Xəzər İnşaat QSC",
+            "legal_name": "Xəzər İnşaat Qapalı Səhmdar Cəmiyyəti", "customer": 1, "supplier": 0,
+            "tin": "1700482911", "price_type_id": pt_wholesale["id"], "phone": "+994 12 404 10 20", "address": "Bakı ş., Yasamal r.",
+        })
+        c_baku_biz = catalogs.save_catalog_item(conn, "Counterparties", {
+            "code": "000000004", "description": "Bakı Biznes Mərkəzi MMC",
+            "legal_name": "Bakı Biznes Mərkəzi MMC", "customer": 1, "supplier": 0,
+            "tin": "1500392811", "price_type_id": pt_retail["id"], "phone": "+994 12 510 20 30", "address": "Bakı ş., Səbail r.",
+        })
+        c_qafqaz = catalogs.save_catalog_item(conn, "Counterparties", {
+            "code": "000000005", "description": "Qafqaz Ticarət Evi",
+            "legal_name": "Qafqaz Ticarət Evi", "customer": 1, "supplier": 0,
+            "tin": "1800293841", "price_type_id": pt_retail["id"], "phone": "+994 12 490 80 70", "address": "Bakı ş., Nizami r.",
+        })
 
-        # ---------------- 6. Amortizasiya ----------------
-        make(last, "fa_depreciation", {"_comment": "%s amortizasiya" % period})
+        # 10. Sənədlər (Documents) və Avtomatik Təsdiq (Auto-posting)
 
-        # ---------------- 7. Vergilər (ayın 20-si) ----------------
-        pay_day = "%s-%s-20" % (year, mon)
-        for kind, acc in (("income_tax", "68.3"), ("social", "69"),
-                          ("unemployment", "67.1"), ("medical", "67.2")):
-            t = core.account_turnovers(conn, acc, 1, first, last)
-            amt = db.to_major(t["ct"] - t["dt"])
-            if amt > 0:
-                make(pay_day, "tax_payment", {
-                    "rows": [{"kind": kind, "amount": amt,
-                              "note": "%s üzrə ödəniş" % acc}],
-                    "bank_id": 1, "_comment": "%s %s" % (acc, period)})
+        # Sənəd 1: Alış Qaiməsi 1 (Global Tech Import -> Mərkəzi Anbar)
+        doc_pi1 = documents.save_document(conn, "SupplierInvoice", {
+            "number": "PI-00000001",
+            "date": "2026-08-01 10:00:00",
+            "supplier_id": s_global["id"],
+            "warehouse_id": wh_main["id"],
+            "comment": "İlkin kompüter avadanlıqlarının alışı",
+            "Inventory": [
+                {"product_id": p_laptop["id"], "quantity": 10, "price": 1000.00, "vat_rate_id": vr_18["id"], "vat_amount": 1800.00, "amount": 10000.00, "total": 11800.00},
+                {"product_id": p_monitor["id"], "quantity": 15, "price": 450.00, "vat_rate_id": vr_18["id"], "vat_amount": 1215.00, "amount": 6750.00, "total": 7965.00},
+                {"product_id": p_keyboard["id"], "quantity": 25, "price": 30.00, "vat_rate_id": vr_18["id"], "vat_amount": 135.00, "amount": 750.00, "total": 885.00},
+            ],
+        }, auto_post=True)
 
-        # ---------------- 8. ƏDV ----------------
-        try:
-            make(last, "vat_accrual", {"date_from": first,
-                                       "_comment": "%s ƏDV bəyannaməsi" % period})
-        except Exception:      # noqa: BLE001
-            pass
-        t = core.account_turnovers(conn, "68.1", 1, first, last)
-        vat_pay = db.to_major(t["ct"] - t["dt"])
-        if vat_pay > 0:
-            make(pay_day, "tax_payment", {
-                "rows": [{"kind": "vat", "amount": vat_pay,
-                          "note": "%s ƏDV" % period}],
-                "bank_id": 1, "_comment": "ƏDV %s" % period})
+        # Sənəd 2: Alış Qaiməsi 2 (Delta Distribüsiya -> Mərkəzi Anbar)
+        doc_pi2 = documents.save_document(conn, "SupplierInvoice", {
+            "number": "PI-00000002",
+            "date": "2026-08-03 11:30:00",
+            "supplier_id": s_delta["id"],
+            "warehouse_id": wh_main["id"],
+            "comment": "Printer və dəftərxana ləvazimatları alışı",
+            "Inventory": [
+                {"product_id": p_printer["id"], "quantity": 8, "price": 350.00, "vat_rate_id": vr_18["id"], "vat_amount": 504.00, "amount": 2800.00, "total": 3304.00},
+                {"product_id": p_paper["id"], "quantity": 50, "price": 25.00, "vat_rate_id": vr_18["id"], "vat_amount": 225.00, "amount": 1250.00, "total": 1475.00},
+            ],
+        }, auto_post=True)
 
-        # ---------------- 9. Dövrün bağlanması ----------------
-        try:
-            make(last, "period_close", {"date_from": first, "calc_profit_tax": True,
-                                        "_comment": "%s dövrün bağlanması" % period})
-        except Exception:      # noqa: BLE001
-            pass
+        # Sənəd 3: Bank Məxarici (Təchizatçı Global Tech-ə qismən ödəniş)
+        documents.save_document(conn, "BankPayment", {
+            "number": "BP-00000001",
+            "date": "2026-08-05 14:00:00",
+            "operation": "Supplier",
+            "bank_account_id": bank_kapital["id"],
+            "counterparty_id": s_global["id"],
+            "payment_amount": 10000.00,
+            "comment": "Alış qaiməsi PI-00000001 üzrə qismən ödəniş",
+            "PaymentDetails": [
+                {"invoice_doc_id": doc_pi1["id"], "invoice_doc_type": "SupplierInvoice", "payment_amount": 10000.00, "amount": 10000.00},
+            ],
+        }, auto_post=True)
 
-    conn.commit()
-    return {"ok": True}
+        # Sənəd 4: Malların Yerdəyişməsi (Mərkəzi Anbar -> Nizami Filialı)
+        documents.save_document(conn, "InventoryTransfer", {
+            "number": "IT-00000001",
+            "date": "2026-08-07 09:15:00",
+            "warehouse_id": wh_main["id"],
+            "warehouse_receiver_id": wh_branch["id"],
+            "comment": "Nizami filialına malların transferi",
+            "Inventory": [
+                {"product_id": p_laptop["id"], "quantity": 3},
+                {"product_id": p_monitor["id"], "quantity": 4},
+                {"product_id": p_paper["id"], "quantity": 10},
+            ],
+        }, auto_post=True)
+
+        # Sənəd 5: Satış Qaiməsi 1 (Xəzər İnşaat QSC-yə satış)
+        doc_si1 = documents.save_document(conn, "SalesInvoice", {
+            "number": "SI-00000001",
+            "date": "2026-08-10 11:00:00",
+            "customer_id": c_khazar["id"],
+            "warehouse_id": wh_main["id"],
+            "price_type_id": pt_wholesale["id"],
+            "comment": "Ofis avadanlıqlarının topdan satışı",
+            "Inventory": [
+                {"product_id": p_laptop["id"], "quantity": 4, "price": 1250.00, "vat_rate_id": vr_18["id"], "vat_amount": 900.00, "amount": 5000.00, "total": 5900.00},
+                {"product_id": p_monitor["id"], "quantity": 5, "price": 550.00, "vat_rate_id": vr_18["id"], "vat_amount": 495.00, "amount": 2750.00, "total": 3245.00},
+                {"product_id": p_service["id"], "quantity": 1, "price": 250.00, "vat_rate_id": vr_18["id"], "vat_amount": 45.00, "amount": 250.00, "total": 295.00},
+            ],
+        }, auto_post=True)
+
+        # Sənəd 6: Satış Qaiməsi 2 (Bakı Biznes Mərkəzi MMC-yə pərakəndə satış)
+        doc_si2 = documents.save_document(conn, "SalesInvoice", {
+            "number": "SI-00000002",
+            "date": "2026-08-15 15:30:00",
+            "customer_id": c_baku_biz["id"],
+            "warehouse_id": wh_main["id"],
+            "price_type_id": pt_retail["id"],
+            "comment": "Ofis printer və kağız satışı",
+            "Inventory": [
+                {"product_id": p_printer["id"], "quantity": 3, "price": 480.00, "vat_rate_id": vr_18["id"], "vat_amount": 259.20, "amount": 1440.00, "total": 1699.20},
+                {"product_id": p_paper["id"], "quantity": 20, "price": 38.00, "vat_rate_id": vr_18["id"], "vat_amount": 136.80, "amount": 760.00, "total": 896.80},
+                {"product_id": p_keyboard["id"], "quantity": 5, "price": 55.00, "vat_rate_id": vr_18["id"], "vat_amount": 49.50, "amount": 275.00, "total": 324.50},
+            ],
+        }, auto_post=True)
+
+        # Sənəd 7: Bank Mədaxili (Xəzər İnşaatdan ödəniş)
+        documents.save_document(conn, "BankReceipt", {
+            "number": "BR-00000001",
+            "date": "2026-08-18 10:20:00",
+            "operation": "Customer",
+            "bank_account_id": bank_kapital["id"],
+            "counterparty_id": c_khazar["id"],
+            "payment_amount": 5000.00,
+            "comment": "Qaimə SI-00000001 üzrə qismən bank ödənişi",
+            "PaymentDetails": [
+                {"invoice_doc_id": doc_si1["id"], "invoice_doc_type": "SalesInvoice", "payment_amount": 5000.00, "amount": 5000.00},
+            ],
+        }, auto_post=True)
+
+        # Sənəd 8: Kassa Mədaxil Orderi (Bakı Biznes Mərkəzindən nağd ödəniş)
+        documents.save_document(conn, "CashReceipt", {
+            "number": "CR-00000001",
+            "date": "2026-08-20 16:45:00",
+            "operation": "Customer",
+            "cash_account_id": cash_main["id"],
+            "counterparty_id": c_baku_biz["id"],
+            "payment_amount": 2920.50,
+            "comment": "Qaimə SI-00000002 tam nağd ödəniş",
+            "PaymentDetails": [
+                {"invoice_doc_id": doc_si2["id"], "invoice_doc_type": "SalesInvoice", "payment_amount": 2920.50, "amount": 2920.50},
+            ],
+        }, auto_post=True)

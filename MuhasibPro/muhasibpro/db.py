@@ -1,351 +1,696 @@
 # -*- coding: utf-8 -*-
-"""Verilənlər bazası qatı (SQLite). Bütün məbləğlər QƏPİK ilə (integer) saxlanılır -
-bu, mühasibat dəqiqliyini təmin edir (float xətası olmur)."""
+"""1C:Jet SQLite Verilənlər Bazası Təbəqəsi.
+KonfigürasyonaGöreRapor.txt konfiqurasiyasına tam uyğunlaşdırılmışdır.
+"""
 
 import json
 import os
 import sqlite3
-import threading
-from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from contextlib import contextmanager
 
-from . import chart
+SCHEMA_VERSION = 2
 
-CENT = 100
-_local = threading.local()
+DDL = """
+-- ====================================================================
+-- SORAQÇALAR (CATALOGS)
+-- ====================================================================
 
-SCHEMA = """
-PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
-
-CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
-
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-
-CREATE TABLE IF NOT EXISTS accounts(
-    code TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    parent_code TEXT,
-    type TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'balance',
-    section TEXT,
-    active INTEGER NOT NULL DEFAULT 1
-);
-
-CREATE TABLE IF NOT EXISTS organizations(
+CREATE TABLE IF NOT EXISTS cat_companies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    full_name TEXT DEFAULT '',
-    tin TEXT DEFAULT '',
-    address TEXT DEFAULT '',
-    phone TEXT DEFAULT '',
-    email TEXT DEFAULT '',
-    director TEXT DEFAULT '',
-    accountant TEXT DEFAULT '',
-    bank_name TEXT DEFAULT '',
-    iban TEXT DEFAULT '',
-    vat_payer INTEGER NOT NULL DEFAULT 1,
-    tax_regime TEXT NOT NULL DEFAULT 'vat',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    legal_name TEXT,
+    tin TEXT,
+    presentation_currency_id INTEGER,
+    is_individual INTEGER DEFAULT 0,
+    registration_number TEXT,
+    registration_country TEXT,
+    registration_date TEXT,
+    mersis_number TEXT,
+    tax_office TEXT,
+    address TEXT,
+    phone TEXT,
+    email TEXT,
+    is_deleted INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS counterparties(
+CREATE TABLE IF NOT EXISTS cat_currencies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    tin TEXT DEFAULT '',
-    kind TEXT NOT NULL DEFAULT 'both',
-    address TEXT DEFAULT '',
-    phone TEXT DEFAULT '',
-    email TEXT DEFAULT '',
-    contact TEXT DEFAULT '',
-    bank_name TEXT DEFAULT '',
-    iban TEXT DEFAULT '',
-    contract TEXT DEFAULT '',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    description_full TEXT,
+    rate REAL DEFAULT 1.0,
+    repetition INTEGER DEFAULT 1,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS employees(
+CREATE TABLE IF NOT EXISTS cat_price_types (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    fin TEXT DEFAULT '',
-    tin TEXT DEFAULT '',
-    position TEXT DEFAULT '',
-    department TEXT DEFAULT '',
-    hire_date TEXT DEFAULT '',
-    fire_date TEXT DEFAULT '',
-    salary_minor INTEGER NOT NULL DEFAULT 0,
-    work_type TEXT NOT NULL DEFAULT 'main',
-    sector TEXT NOT NULL DEFAULT 'private_non_oil',
-    deduction_minor INTEGER NOT NULL DEFAULT 0,
-    bank_card TEXT DEFAULT '',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS items(
+CREATE TABLE IF NOT EXISTS cat_warehouses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    unit TEXT NOT NULL DEFAULT 'əd',
-    kind TEXT NOT NULL DEFAULT 'goods',
-    price_minor INTEGER NOT NULL DEFAULT 0,
-    cost_minor INTEGER NOT NULL DEFAULT 0,
-    vat_rate REAL NOT NULL DEFAULT 0.18,
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    address TEXT,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS warehouses(
+CREATE TABLE IF NOT EXISTS cat_units (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    address TEXT DEFAULT '',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS bank_accounts(
+CREATE TABLE IF NOT EXISTS cat_vat_rates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    iban TEXT DEFAULT '',
-    bank_name TEXT DEFAULT '',
-    currency TEXT NOT NULL DEFAULT 'AZN',
-    account_code TEXT NOT NULL DEFAULT '51',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    rate REAL NOT NULL DEFAULT 0.0,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS cash_desks(
+CREATE TABLE IF NOT EXISTS cat_tax_exemption_reasons (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    account_code TEXT NOT NULL DEFAULT '50.1',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    description_full TEXT,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS fixed_assets(
+CREATE TABLE IF NOT EXISTS cat_vat_withholding_codes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    code TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    inv_no TEXT DEFAULT '',
-    group_code TEXT DEFAULT '01.4',
-    depr_account TEXT DEFAULT '02',
-    expense_account TEXT DEFAULT '26',
-    cost_minor INTEGER NOT NULL DEFAULT 0,
-    useful_months INTEGER NOT NULL DEFAULT 60,
-    depr_method TEXT NOT NULL DEFAULT 'linear',
-    start_date TEXT DEFAULT '',
-    monthly_minor INTEGER NOT NULL DEFAULT 0,
-    accumulated_minor INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'active',
-    active INTEGER NOT NULL DEFAULT 1
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    rate REAL DEFAULT 0.0,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS documents(
+CREATE TABLE IF NOT EXISTS cat_vat_withholding_rates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    doc_type TEXT NOT NULL,
-    number TEXT NOT NULL,
-    doc_date TEXT NOT NULL,
-    org_id INTEGER,
-    party_id INTEGER,
-    comment TEXT DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'draft',
-    total_minor INTEGER NOT NULL DEFAULT 0,
-    data TEXT DEFAULT '{}',
-    created_at TEXT, updated_at TEXT, posted_at TEXT
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    rate_numerator REAL DEFAULT 0.0,
+    rate_denominator REAL DEFAULT 100.0,
+    is_deleted INTEGER DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS doc_lines(
+CREATE TABLE IF NOT EXISTS cat_bank_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    document_id INTEGER NOT NULL,
-    line_no INTEGER NOT NULL DEFAULT 0,
-    dt TEXT NOT NULL,
-    ct TEXT NOT NULL,
-    amount INTEGER NOT NULL,
-    dt_party INTEGER, ct_party INTEGER,
-    dt_item INTEGER, ct_item INTEGER,
-    dt_emp INTEGER, ct_emp INTEGER,
-    dt_bank INTEGER, ct_bank INTEGER,
-    dt_cash INTEGER, ct_cash INTEGER,
-    dt_wh INTEGER, ct_wh INTEGER,
-    dt_fa INTEGER, ct_fa INTEGER,
-    dt_org INTEGER, ct_org INTEGER,
-    tag TEXT DEFAULT '',
-    note TEXT DEFAULT ''
+    description TEXT NOT NULL,
+    account_number TEXT,
+    iban TEXT,
+    bank TEXT,
+    swift TEXT,
+    currency_id INTEGER,
+    company_id INTEGER,
+    is_deleted INTEGER DEFAULT 0,
+    FOREIGN KEY (currency_id) REFERENCES cat_currencies(id)
 );
 
-CREATE TABLE IF NOT EXISTS opening_balances(
+CREATE TABLE IF NOT EXISTS cat_cash_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    org_id INTEGER,
-    account TEXT NOT NULL,
-    dt INTEGER NOT NULL DEFAULT 0,
-    ct INTEGER NOT NULL DEFAULT 0,
-    party INTEGER, item INTEGER, emp INTEGER,
-    bank INTEGER, cash INTEGER, wh INTEGER, fa INTEGER,
-    note TEXT DEFAULT ''
+    description TEXT NOT NULL,
+    currency_id INTEGER,
+    company_id INTEGER,
+    is_deleted INTEGER DEFAULT 0,
+    FOREIGN KEY (currency_id) REFERENCES cat_currencies(id)
 );
 
-CREATE TABLE IF NOT EXISTS seq(
-    doc_type TEXT NOT NULL,
-    year INTEGER NOT NULL,
-    next_no INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY(doc_type, year)
+CREATE TABLE IF NOT EXISTS cat_counterparties (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    customer INTEGER DEFAULT 1,
+    supplier INTEGER DEFAULT 0,
+    legal_name TEXT,
+    tin TEXT,
+    price_type_id INTEGER,
+    is_individual INTEGER DEFAULT 0,
+    tax_office TEXT,
+    edocument_scenario TEXT DEFAULT 'TEMELFATURA',
+    address TEXT,
+    phone TEXT,
+    email TEXT,
+    is_deleted INTEGER DEFAULT 0,
+    FOREIGN KEY (price_type_id) REFERENCES cat_price_types(id)
 );
 
-CREATE INDEX IF NOT EXISTS ix_lines_tag ON doc_lines(tag);
-CREATE INDEX IF NOT EXISTS ix_lines_dt ON doc_lines(dt);
-CREATE INDEX IF NOT EXISTS ix_lines_ct ON doc_lines(ct);
-CREATE INDEX IF NOT EXISTS ix_lines_doc ON doc_lines(document_id);
-CREATE INDEX IF NOT EXISTS ix_docs_type ON documents(doc_type, doc_date);
-CREATE INDEX IF NOT EXISTS ix_docs_status ON documents(status);
+CREATE TABLE IF NOT EXISTS cat_products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    detailed_description TEXT,
+    product_type TEXT DEFAULT 'Inventory',  -- 'Inventory' və ya 'Service'
+    unit_id INTEGER,
+    vat_rate_id INTEGER,
+    vat_withholding_code_id INTEGER,
+    vat_withholding_rate_id INTEGER,
+    is_deleted INTEGER DEFAULT 0,
+    FOREIGN KEY (unit_id) REFERENCES cat_units(id),
+    FOREIGN KEY (vat_rate_id) REFERENCES cat_vat_rates(id)
+);
+
+CREATE TABLE IF NOT EXISTS cat_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    full_name TEXT,
+    email TEXT,
+    role TEXT DEFAULT 'SystemAdministrator',
+    is_deleted INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS cat_access_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL,
+    is_deleted INTEGER DEFAULT 0
+);
+
+-- ====================================================================
+-- MƏLUMAT REGİSTRLƏRİ (INFORMATION REGISTERS)
+-- ====================================================================
+
+CREATE TABLE IF NOT EXISTS inforeg_prices (
+    price_type_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    price REAL NOT NULL DEFAULT 0.0,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (price_type_id, product_id),
+    FOREIGN KEY (price_type_id) REFERENCES cat_price_types(id),
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+
+CREATE TABLE IF NOT EXISTS inforeg_exchange_rates (
+    currency_id INTEGER NOT NULL,
+    rate REAL NOT NULL DEFAULT 1.0,
+    repetition INTEGER NOT NULL DEFAULT 1,
+    rate_date TEXT NOT NULL,
+    PRIMARY KEY (currency_id, rate_date),
+    FOREIGN KEY (currency_id) REFERENCES cat_currencies(id)
+);
+
+CREATE TABLE IF NOT EXISTS inforeg_taxpayer_list (
+    tin TEXT NOT NULL,
+    edocument_type TEXT NOT NULL,
+    identifier TEXT NOT NULL,
+    description TEXT,
+    PRIMARY KEY (tin, edocument_type)
+);
+
+-- ====================================================================
+-- TOPLAMA REGİSTRLƏRİ (ACCUMULATION REGISTERS - 7 ƏDƏD)
+-- ====================================================================
+
+-- 1. CashBalance (Kassa və Bank Qalıqları - Balance)
+CREATE TABLE IF NOT EXISTS accumreg_cash_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    record_type INTEGER NOT NULL, -- +1 = Receipt (Giriş), -1 = Expense (Çıxış)
+    bank_cash_account_id INTEGER NOT NULL,
+    cash_type TEXT NOT NULL,       -- 'Cash' və ya 'NonCash'
+    amount_cur REAL NOT NULL DEFAULT 0.0
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_cash_bal ON accumreg_cash_balance(bank_cash_account_id, cash_type, period);
+CREATE INDEX IF NOT EXISTS idx_accumreg_cash_rec ON accumreg_cash_balance(recorder_type, recorder_id);
+
+-- 2. CustomerBalance (Müştəri Borcları və Avansları - Balance)
+CREATE TABLE IF NOT EXISTS accumreg_customer_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    record_type INTEGER NOT NULL, -- +1 = Receipt, -1 = Expense
+    liability_type TEXT NOT NULL,  -- 'Liability' (Borc) və ya 'Advance' (Avans)
+    counterparty_id INTEGER NOT NULL,
+    document_id INTEGER,
+    document_presentation TEXT,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (counterparty_id) REFERENCES cat_counterparties(id)
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_cust_bal ON accumreg_customer_balance(counterparty_id, liability_type, period);
+CREATE INDEX IF NOT EXISTS idx_accumreg_cust_rec ON accumreg_customer_balance(recorder_type, recorder_id);
+
+-- 3. SupplierBalance (Təchizatçı Borcları və Avansları - Balance)
+CREATE TABLE IF NOT EXISTS accumreg_supplier_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    record_type INTEGER NOT NULL, -- +1 = Receipt, -1 = Expense
+    liability_type TEXT NOT NULL,  -- 'Liability' və ya 'Advance'
+    counterparty_id INTEGER NOT NULL,
+    document_id INTEGER,
+    document_presentation TEXT,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (counterparty_id) REFERENCES cat_counterparties(id)
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_supp_bal ON accumreg_supplier_balance(counterparty_id, liability_type, period);
+CREATE INDEX IF NOT EXISTS idx_accumreg_supp_rec ON accumreg_supplier_balance(recorder_type, recorder_id);
+
+-- 4. InventoryInWarehouses (Anbar Qalıqları - Miqdar - Balance)
+CREATE TABLE IF NOT EXISTS accumreg_inventory_in_warehouses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    record_type INTEGER NOT NULL, -- +1 = Receipt, -1 = Expense
+    product_id INTEGER NOT NULL,
+    warehouse_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id),
+    FOREIGN KEY (warehouse_id) REFERENCES cat_warehouses(id)
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_inv_wh ON accumreg_inventory_in_warehouses(warehouse_id, product_id, period);
+CREATE INDEX IF NOT EXISTS idx_accumreg_inv_rec ON accumreg_inventory_in_warehouses(recorder_type, recorder_id);
+
+-- 5. InventoryCost (Anbar Maya Dəyəri - Miqdar və Məbləğ - Balance)
+CREATE TABLE IF NOT EXISTS accumreg_inventory_cost (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    record_type INTEGER NOT NULL, -- +1 = Receipt, -1 = Expense
+    product_id INTEGER NOT NULL,
+    warehouse_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id),
+    FOREIGN KEY (warehouse_id) REFERENCES cat_warehouses(id)
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_cost_wh ON accumreg_inventory_cost(warehouse_id, product_id, period);
+CREATE INDEX IF NOT EXISTS idx_accumreg_cost_rec ON accumreg_inventory_cost(recorder_type, recorder_id);
+
+-- 6. Sales (Satışlar - Turnovers)
+CREATE TABLE IF NOT EXISTS accumreg_sales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    counterparty_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    sales_document_id INTEGER NOT NULL,
+    sales_document_presentation TEXT,
+    quantity REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    vat_amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (counterparty_id) REFERENCES cat_counterparties(id),
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_sales_per ON accumreg_sales(period, counterparty_id, product_id);
+CREATE INDEX IF NOT EXISTS idx_accumreg_sales_rec ON accumreg_sales(recorder_type, recorder_id);
+
+-- 7. Purchases (Alışlar - Turnovers)
+CREATE TABLE IF NOT EXISTS accumreg_purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorder_type TEXT NOT NULL,
+    recorder_id INTEGER NOT NULL,
+    recorder_number TEXT,
+    period TEXT NOT NULL,
+    line_number INTEGER DEFAULT 1,
+    counterparty_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    purchase_document_id INTEGER NOT NULL,
+    purchase_document_presentation TEXT,
+    quantity REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    vat_amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (counterparty_id) REFERENCES cat_counterparties(id),
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+CREATE INDEX IF NOT EXISTS idx_accumreg_purch_per ON accumreg_purchases(period, counterparty_id, product_id);
+CREATE INDEX IF NOT EXISTS idx_accumreg_purch_rec ON accumreg_purchases(recorder_type, recorder_id);
+
+-- ====================================================================
+-- SƏNƏDLƏR (DOCUMENTS)
+-- ====================================================================
+
+-- 1. SalesInvoice (Satış qaiməsi)
+CREATE TABLE IF NOT EXISTS doc_sales_invoice (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    customer_id INTEGER NOT NULL,
+    warehouse_id INTEGER NOT NULL,
+    currency_id INTEGER DEFAULT 1,
+    exchange_rate REAL DEFAULT 1.0,
+    multiplier INTEGER DEFAULT 1,
+    price_type_id INTEGER,
+    comment TEXT,
+    author_id INTEGER,
+    total REAL DEFAULT 0.0,
+    bank_account_id INTEGER,
+    exempt_from_vat INTEGER DEFAULT 0,
+    vat_withholding INTEGER DEFAULT 0,
+    use_tax_exemption_reason INTEGER DEFAULT 0,
+    is_einvoice INTEGER DEFAULT 0,
+    edocument_scenario TEXT DEFAULT 'TEMELFATURA',
+    identifier TEXT,
+    edocument_delivery_type TEXT DEFAULT 'ELEKTRONIK',
+    edocument_number TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_sales_invoice_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1.0,
+    price REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    vat_rate_id INTEGER,
+    vat_amount REAL DEFAULT 0.0,
+    total REAL NOT NULL DEFAULT 0.0,
+    vat_withholding_rate_id INTEGER,
+    vat_withholding_amount REAL DEFAULT 0.0,
+    vat_withholding_code_id INTEGER,
+    tax_exemption_reason_id INTEGER,
+    vat_total REAL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_sales_invoice(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+CREATE TABLE IF NOT EXISTS doc_sales_invoice_advance_clearing (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    advance_doc_id INTEGER,
+    advance_doc_type TEXT,
+    amount REAL NOT NULL DEFAULT 0.0,
+    amount_cur REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_sales_invoice(id) ON DELETE CASCADE
+);
+
+-- 2. SupplierInvoice (Alış qaiməsi)
+CREATE TABLE IF NOT EXISTS doc_supplier_invoice (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    supplier_id INTEGER NOT NULL,
+    warehouse_id INTEGER NOT NULL,
+    currency_id INTEGER DEFAULT 1,
+    exchange_rate REAL DEFAULT 1.0,
+    multiplier INTEGER DEFAULT 1,
+    comment TEXT,
+    author_id INTEGER,
+    total REAL DEFAULT 0.0,
+    exempt_from_vat INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_supplier_invoice_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1.0,
+    price REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    vat_rate_id INTEGER,
+    vat_amount REAL DEFAULT 0.0,
+    total REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_supplier_invoice(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+CREATE TABLE IF NOT EXISTS doc_supplier_invoice_advance_clearing (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    advance_doc_id INTEGER,
+    advance_doc_type TEXT,
+    amount REAL NOT NULL DEFAULT 0.0,
+    amount_cur REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_supplier_invoice(id) ON DELETE CASCADE
+);
+
+-- 3. CashReceipt (Kassa mədaxil orderi)
+CREATE TABLE IF NOT EXISTS doc_cash_receipt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    operation TEXT DEFAULT 'Customer', -- 'Customer' və ya 'Other'
+    cash_account_id INTEGER NOT NULL,
+    counterparty_id INTEGER,
+    currency_id INTEGER DEFAULT 1,
+    exchange_rate REAL DEFAULT 1.0,
+    multiplier INTEGER DEFAULT 1,
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_cash_receipt_details (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    invoice_doc_id INTEGER,
+    invoice_doc_type TEXT DEFAULT 'SalesInvoice',
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_cash_receipt(id) ON DELETE CASCADE
+);
+
+-- 4. CashVoucher (Kassa məxaric orderi)
+CREATE TABLE IF NOT EXISTS doc_cash_voucher (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    operation TEXT DEFAULT 'Supplier', -- 'Supplier' və ya 'Other'
+    cash_account_id INTEGER NOT NULL,
+    counterparty_id INTEGER,
+    currency_id INTEGER DEFAULT 1,
+    exchange_rate REAL DEFAULT 1.0,
+    multiplier INTEGER DEFAULT 1,
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_cash_voucher_details (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    invoice_doc_id INTEGER,
+    invoice_doc_type TEXT DEFAULT 'SupplierInvoice',
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_cash_voucher(id) ON DELETE CASCADE
+);
+
+-- 5. BankReceipt (Bank mədaxili)
+CREATE TABLE IF NOT EXISTS doc_bank_receipt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    operation TEXT DEFAULT 'Customer', -- 'Customer' və ya 'Other'
+    bank_account_id INTEGER NOT NULL,
+    counterparty_id INTEGER,
+    currency_id INTEGER DEFAULT 1,
+    exchange_rate REAL DEFAULT 1.0,
+    multiplier INTEGER DEFAULT 1,
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_bank_receipt_details (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    invoice_doc_id INTEGER,
+    invoice_doc_type TEXT DEFAULT 'SalesInvoice',
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_bank_receipt(id) ON DELETE CASCADE
+);
+
+-- 6. BankPayment (Bank məxarici)
+CREATE TABLE IF NOT EXISTS doc_bank_payment (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    operation TEXT DEFAULT 'Supplier', -- 'Supplier' və ya 'Other'
+    bank_account_id INTEGER NOT NULL,
+    counterparty_id INTEGER,
+    currency_id INTEGER DEFAULT 1,
+    exchange_rate REAL DEFAULT 1.0,
+    multiplier INTEGER DEFAULT 1,
+    paid INTEGER DEFAULT 1,
+    payment_date TEXT,
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_bank_payment_details (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    invoice_doc_id INTEGER,
+    invoice_doc_type TEXT DEFAULT 'SupplierInvoice',
+    payment_amount REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_bank_payment(id) ON DELETE CASCADE
+);
+
+-- 7. InventoryIncrease (Malların mədaxili / Artıq sayım)
+CREATE TABLE IF NOT EXISTS doc_inventory_increase (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    warehouse_id INTEGER NOT NULL,
+    comment TEXT,
+    author_id INTEGER,
+    total REAL DEFAULT 0.0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_inventory_increase_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1.0,
+    price REAL NOT NULL DEFAULT 0.0,
+    amount REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_inventory_increase(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+
+-- 8. InventoryTransfer (Malların yerdəyişməsi / Depolararası)
+CREATE TABLE IF NOT EXISTS doc_inventory_transfer (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    warehouse_id INTEGER NOT NULL,          -- Göndərən anbar
+    warehouse_receiver_id INTEGER NOT NULL, -- Qəbul edən anbar
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_inventory_transfer_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_inventory_transfer(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+
+-- 9. InventoryWriteOff (Malların silinməsi / Əskik sayım)
+CREATE TABLE IF NOT EXISTS doc_inventory_write_off (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    warehouse_id INTEGER NOT NULL,
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_inventory_write_off_inventory (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity REAL NOT NULL DEFAULT 1.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_inventory_write_off(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+
+-- 10. PricesSetupAuxiliary (Qiymətlərin təyini)
+CREATE TABLE IF NOT EXISTS doc_prices_setup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    posted INTEGER DEFAULT 0,
+    price_type_id INTEGER NOT NULL,
+    comment TEXT,
+    author_id INTEGER,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS doc_prices_setup_prices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id INTEGER NOT NULL,
+    line_number INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
+    current_price REAL DEFAULT 0.0,
+    new_price REAL NOT NULL DEFAULT 0.0,
+    FOREIGN KEY (doc_id) REFERENCES doc_prices_setup(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES cat_products(id)
+);
+
+-- Sistem parametrləri
+CREATE TABLE IF NOT EXISTS sys_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
 """
 
 
-# ----------------------- Pul köməkçiləri -----------------------
-
-def to_minor(value) -> int:
-    """Məbləği qəpiyə çevirir (ROUND_HALF_UP)."""
-    if value is None or value == "":
-        return 0
-    if isinstance(value, int) and not isinstance(value, bool):
-        return value * CENT
-    d = Decimal(str(value).replace(",", ".").replace(" ", ""))
-    return int((d * CENT).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
-def to_major(minor: int) -> float:
-    return round((minor or 0) / CENT, 2)
-
-
-def fmt(minor: int) -> str:
-    """1 234 567.89 formatında məbləğ."""
-    neg = (minor or 0) < 0
-    v = abs(minor or 0)
-    s = "{:,}.{:02d}".format(v // CENT, v % CENT).replace(",", " ")
-    return ("-" if neg else "") + s
-
-
-def round2(value) -> float:
-    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
-# ----------------------- Bağlantı -----------------------
-
-def connect(path: str) -> sqlite3.Connection:
-    new = not os.path.exists(path)
-    conn = sqlite3.connect(path, check_same_thread=False)
+def get_connection(db_path=":memory:"):
+    """SQLite əlaqəsi yaradır və konfiqurasiya edir."""
+    if db_path != ":memory:":
+        dirname = os.path.dirname(os.path.abspath(db_path))
+        if dirname:
+            os.makedirs(dirname, exist_ok=True)
+    conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    if new:
-        init_db(conn)
-    else:
-        _ensure_schema(conn)
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
-def _ensure_schema(conn):
-    conn.executescript(SCHEMA)
-    conn.commit()
-
-
 def init_db(conn):
-    conn.executescript(SCHEMA)
-    # Hesablar planı
-    for code, name, typ, kind, section in chart.CHART:
-        parent = code.rsplit(".", 1)[0] if "." in code else None
-        conn.execute(
-            "INSERT OR IGNORE INTO accounts(code,name,parent_code,type,kind,section) VALUES(?,?,?,?,?,?)",
-            (code, name, parent, typ, kind, section),
-        )
-    # Parametrlər
-    for k, v in chart.DEFAULT_SETTINGS.items():
-        conn.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)", (k, str(v)))
-    # Defolt təşkilat / anbar / kassa / bank hesabı
-    conn.execute(
-        "INSERT OR IGNORE INTO organizations(code,name,full_name,vat_payer,tax_regime) "
-        "VALUES('1','Əsas müəssisə','Əsas müəssisə',1,'vat')"
-    )
-    conn.execute("INSERT OR IGNORE INTO warehouses(code,name) VALUES('1','Əsas anbar')")
-    conn.execute("INSERT OR IGNORE INTO cash_desks(code,name,account_code) VALUES('1','Əsas kassa','50.1')")
-    conn.execute(
-        "INSERT OR IGNORE INTO bank_accounts(code,name,currency,account_code) "
-        "VALUES('1','Əsas bank hesabı','AZN','51')"
-    )
-    conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version','1')")
+    """Sxemi işə salır."""
+    conn.executescript(DDL)
     conn.commit()
 
 
-# ----------------------- Parametrlər -----------------------
-
-def get_settings(conn) -> dict:
-    rows = conn.execute("SELECT key,value FROM settings").fetchall()
-    out = dict(chart.DEFAULT_SETTINGS)
-    for r in rows:
-        out[r["key"]] = r["value"]
-    return out
-
-
-def set_setting(conn, key, value):
-    conn.execute(
-        "INSERT INTO settings(key,value) VALUES(?,?) "
-        "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (key, str(value)),
-    )
-    conn.commit()
-
-
-def setting(conn, key, default=None):
-    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
-    return row["value"] if row else chart.DEFAULT_SETTINGS.get(key, default)
-
-
-def setting_f(conn, key, default=0.0) -> float:
+@contextmanager
+def transaction(conn):
+    """Tranzaksiya kontekst meneceri."""
     try:
-        return float(setting(conn, key, default))
-    except (TypeError, ValueError):
-        return float(default)
-
-
-# ----------------------- Nömrələmə -----------------------
-
-def next_number(conn, doc_type: str, date_str: str) -> str:
-    year = (date_str or datetime.now().strftime("%Y-%m-%d"))[:4]
-    try:
-        year = int(year)
-    except ValueError:
-        year = datetime.now().year
-    row = conn.execute(
-        "SELECT next_no FROM seq WHERE doc_type=? AND year=?", (doc_type, year)
-    ).fetchone()
-    n = (row["next_no"] if row else 0) + 1
-    conn.execute(
-        "INSERT INTO seq(doc_type,year,next_no) VALUES(?,?,?) "
-        "ON CONFLICT(doc_type,year) DO UPDATE SET next_no=excluded.next_no",
-        (doc_type, year, n),
-    )
-    conn.commit()
-    return str(n)
-
-
-# ----------------------- Kod generasiyası -----------------------
-
-def next_code(conn, table: str, prefix: str = "") -> str:
-    """Cədvəl üzrə növbəti kod (məs. prefix='EV' -> EV1, EV2, ...)."""
-    import re as _re
-    mx = 0
-    for r in conn.execute("SELECT code FROM %s" % table).fetchall():
-        digits = _re.sub(r"\D", "", r["code"] or "")
-        if digits:
-            try:
-                mx = max(mx, int(digits))
-            except ValueError:
-                pass
-    return "%s%d" % (prefix, mx + 1)
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def row_to_dict(row):
-    return {k: row[k] for k in row.keys()} if row is not None else None
+    """sqlite3.Row obyektini standart lüğətə çevirir."""
+    if row is None:
+        return None
+    return {k: row[k] for k in row.keys()}
 
 
-def dumps(obj) -> str:
-    return json.dumps(obj, ensure_ascii=False)
+def rows_to_dicts(rows):
+    """sqlite3.Row siyahısını standart lüğət siyahısına çevirir."""
+    return [row_to_dict(r) for r in rows]

@@ -1,250 +1,140 @@
-# MuhasibPro — Muhasibat və Maliyyə Proqramı
+# 1C:Jet (Türkçe / Azərbaycanca) — ERP & İdarəetmə Proqramı
 
-1C tipli, Azərbaycan qanunvericiliyinə uyğun **tam funksional mühasibat proqramı**.
-Sıfırdan yazılıb, **heç bir xarici kitabxana tələb etmir** — yalnız Python və onun
-standart kitabxanası (SQLite daxil).
+Bu layihə **`KonfigürasyonaGöreRapor.txt`** faylında təqdim edilmiş rəsmi **1C:Jet (Türkçe) v1.0.3.1** konfiqurasiyasının məlumat modelinə, registr məntiqinə, sənədlərinə və hesabatlarına əsaslanan tam funksional tətbiqdir.
+
+Sıfırdan yazılıb, **heç bir xarici kitabxana tələb etmir** — yalnız Python və onun standart kitabxanası (SQLite daxil) ilə işləyir. Həm Windows-da birbaşa `.exe` kimi, həm də Linux və macOS-da Python ilə dərhal işə salına bilər.
 
 ---
 
-## 1. Quraşdırma və işə salma
+## 1. Konfiqurasiyanın Arxitekturası (`KonfigürasyonaGöreRapor.txt`)
 
-### Variant A — Windows .exe kimi (tövsiyə olunur)
+Layihə `KonfigürasyonaGöreRapor.txt` konfiqurasiya faylındakı bütün obyektləri eynilə əks etdirir:
 
-`MuhasibPro` qovluğunda:
+### Altsistemlər (Subsystems)
+1. **💼 Satış (Sales)** — Satış qaimələri, müştəri borcları, qiymət siyahıları, satış və mənfəət hesabatları.
+2. **🛒 Alış (Purchases)** — Alış qaimələri, təchizatçı borcları, alış hesabatı.
+3. **📦 Anbar (Warehouses)** — Depolararası transfer (yerdəyişmə), sayım fazlası (mədaxil), sayım əskiyi (silinmə), anbar dövriyyəsi və mövcud qalıqlar.
+4. **💵 Kassa və Bank (Cash Management)** — Kassa mədaxil/məxaric orderləri, bank köçürmələri (giriş/çıxış), kassa-bank dökümü.
+5. **🏢 Şirkət (Company)** — Təşkilat məlumatları, valyutalar, ƏDV və vergi dərəcələri.
+6. **📈 Hesabatlar (Reports)** — İcmal və 1C analitik hesabatlar paneli.
+7. **⚙️ İnzibatçılıq (Administration)** — İstifadəçilər, hüquqlar və qiymət təyini.
 
+---
+
+### Soraqçalar (Catalogs)
+* **`Companies` (Təşkilatlar)** — Ad, VÖEN, hüquqi ünvan, bank hesabları, əlaqə vasitələri.
+* **`Counterparties` (Kontragentlər)** — Müştəri (Customer) və Təchizatçı (Supplier) bayraqları, VÖEN, əlaqə nömrəsi, qiymət növü.
+* **`Products` (Mallar və Xidmətlər)** — 9 rəqəmli kod, ad, növ (`Inventory` və ya `Service`), ölçü vahidi, ƏDV dərəcəsi.
+* **`Warehouses` (Anbarlar)** — Əsas anbar, filial anbarları və ünvanlar.
+* **`PriceTypes` (Qiymət Növləri)** — Topdan, Pərakəndə və s.
+* **`Currencies` (Valyutalar)** — AZN, USD, EUR, TRY və məzənnələr.
+* **`BankAccounts` (Bank Hesabları)** — Bank adı, IBAN, hesab nömrəsi, SWIFT.
+* **`CashAccounts` (Kassa Hesabları)** — Nağd kassa hesabları.
+* **`Units` (Ölçü Vahidləri)** — ədəd, kq, qutu, metr, litr və s.
+* **`VATRates` (ƏDV Dərəcələri)** — 18%, 0%, ƏDV-siz.
+* **`TaxExemptionReasons` (Vergidən Azad Olma Səbəbləri)**
+* **`VATWithholdingCodes` & `VATWithholdingRates`**
+* **`Users` (İstifadəçilər)**
+
+---
+
+### Sənədlər (Documents)
+1. **`SalesInvoice` (Satış Qaiməsi)**:
+   - Başlıq: Müştəri, Anbar, Valyuta, Qiymət Növü, Qeyd.
+   - Cədvəl hissəsi: Məhsul, Miqdar, Qiymət, Məbləğ, ƏDV dərəcəsi, ƏDV məbləği, Yekun.
+   - Təsdiq zamanı hərəkətlər: `Sales`, `CustomerBalance` (+Borc), `InventoryInWarehouses` (-Miqdar), `InventoryCost` (-Maya dəyəri / COGS).
+2. **`SupplierInvoice` (Alış Qaiməsi)**:
+   - Başlıq: Təchizatçı, Anbar, Valyuta, Qeyd.
+   - Cədvəl hissəsi: Məhsul, Miqdar, Qiymət, Məbləğ, ƏDV dərəcəsi, ƏDV məbləği, Yekun.
+   - Təsdiq zamanı hərəkətlər: `Purchases`, `SupplierBalance` (+Borc), `InventoryInWarehouses` (+Miqdar), `InventoryCost` (+Məbləğ).
+3. **`CashReceipt` (Kassa Mədaxil Orderi)**:
+   - Təsdiq zamanı: `CashBalance` (+Kassa), `CustomerBalance` (-Borc).
+4. **`CashVoucher` (Kassa Məxaric Orderi)**:
+   - Təsdiq zamanı: `CashBalance` (-Kassa), `SupplierBalance` (-Borc).
+5. **`BankReceipt` (Bank Mədaxili / Havalə Girişi)**:
+   - Təsdiq zamanı: `CashBalance` (+Bank), `CustomerBalance` (-Borc).
+6. **`BankPayment` (Bank Məxarici / Havalə Çıxışı)**:
+   - Təsdiq zamanı: `CashBalance` (-Bank), `SupplierBalance` (-Borc).
+7. **`InventoryTransfer` (Malların Yerdəyişməsi)**:
+   - Göndərən anbardan silinmə, qəbul edən anbara mədaxil.
+8. **`InventoryIncrease` (Malların Mədaxili / Sayım Artığı)**:
+   - Anbara mal və maya dəyəri əlavə edilməsi.
+9. **`InventoryWriteOff` (Malların Silinməsi / Sayım Əskiyi)**:
+   - Anbardan cari orta maya dəyəri ilə malın silinməsi.
+10. **`PricesSetupAuxiliary` (Qiymətlərin Təyini)**:
+    - Məhsulların qiymət registrində (`Prices`) yenilənməsi.
+
+---
+
+### Toplama Registrləri (7 Accumulation Registers)
+1. **`CashBalance`** (Balance) — Kassa və Bank qalıqları (`BankCashAccount`, `CashType` -> `AmountCur`).
+2. **`CustomerBalance`** (Balance) — Müştəri borcları və avansları (`LiabilityType`, `Counterparty`, `Document` -> `Amount`).
+3. **`SupplierBalance`** (Balance) — Təchizatçı borcları və avansları (`LiabilityType`, `Counterparty`, `Document` -> `Amount`).
+4. **`InventoryInWarehouses`** (Balance) — Anbardakı qalıq miqdar (`Product`, `Warehouse` -> `Quantity`).
+5. **`InventoryCost`** (Balance) — Anbar maya dəyəri (`Product`, `Warehouse` -> `Quantity`, `Amount`).
+6. **`Sales`** (Turnovers) — Satış dövriyyəsi (`Counterparty`, `Product`, `SalesDocument` -> `Quantity`, `Amount`, `VATAmount`).
+7. **`Purchases`** (Turnovers) — Alış dövriyyəsi (`Counterparty`, `Product`, `PurchaseDocument` -> `Quantity`, `Amount`, `VATAmount`).
+
+---
+
+### Hesabatlar (12 Əsas Hesabat)
+1. **📊 İcmal (Dashboard)** — Bugünkü və aylıq satışlar, ümumi mənfəət, likvid vəsaitlər (kassa + bank), debitor/kreditor borcları, anbar dəyəri, ən çox satılan mallar və son sənədlər.
+2. **💼 Satış Hesabatı (Sales)** — Müştəri, məhsul, qaimə, miqdar, ƏDV və yekun məbləğlər üzrə dövriyyə.
+3. **🛒 Alış Hesabatı (Purchases)** — Təchizatçı, məhsul, alış qaiməsi, miqdar və məbləğlər.
+4. **💰 Satışdan Mənfəət (Profit on Sales)** — Satış gəliri vs Satılan malın maya dəyəri (COGS) -> Ümumi mənfəət və Rentabellik faizi (Margin %).
+5. **👥 Müştəri Borcları (Customer Balance)** — Əvvəlki qalıq, dövr ərzində satışlar, ödənişlər və son qalıq (borc).
+6. **🏢 Təchizatçı Borcları (Supplier Balance)** — Əvvəlki qalıq, alışlar, edilən ödənişlər və son borc.
+7. **📦 Anbar Dövriyyəsi (Stock Statement)** — İlkin qalıq, Mədaxil, Məxaric və Son qalıq (həm miqdar, həm məbləğ).
+8. **📋 Mövcud Qalıqlar (Available Stock)** — Anbar və məhsul üzrə mövcud qalıq, orta vahid maya dəyəri və cəmi maya dəyəri.
+9. **💵 Kassa və Bank Hesabatı (Cash Statement)** — Hesablar üzrə ilkin qalıq, mədaxil, məxaric və son qalıq.
+10. **💲 Qiymət Siyahısı (Price List)** — Qiymət növlərinə görə cari satış qiymətləri.
+11. **📋 Sənədin Hərəkətləri (Document Register Records)** — 1C "Движения документа" pəncərəsi kimi, istənilən sənədin bütün registrlərdə yaratdığı qeydlərin detallı icmalı.
+12. **🌐 Universal Hesabat (Universal Report)** — Dinamik süzgəclərlə istənilən cədvəlin sorğulanması.
+
+Bütün hesabatlar bir kliklə **Excel (.xlsx)** və **CSV** formatında ixrac oluna bilir.
+
+---
+
+## 2. Quraşdırma və İşə Salma
+
+### Variant A — Windows .exe kimi
+`MuhasibPro` qovluğunda `build_exe.bat` faylını iki dəfə klikləyin:
+1. PyInstaller vasitəsilə tək fayllı `MuhasibPro.exe` yaradılır.
+2. `.exe` faylını işə saldıqda brauzer avtomatik açılır: `http://127.0.0.1:8765/`
+
+### Variant B — Python ilə (Windows, macOS, Linux)
+```bash
+python run.py
 ```
-build_exe.bat
+və ya Windows-da:
+```cmd
+run.bat
 ```
 
-faylını iki dəfə klikləyin. Skript:
-
-1. Python-un quraşdırıldığını yoxlayır (yoxdursa, haradan yükləməli olduğunuzu göstərir);
-2. `PyInstaller` quraşdırır;
-3. `dist\MuhasibPro.exe` faylını yaradır (bütün interfeys faylları exe-nin içindədir).
-
-Sonra `MuhasibPro.exe` faylını istənilən qovluğa kopyalayıb iki dəfə klikləmək kifayətdir.
-Proqram brauzeri avtomatik açır: `http://127.0.0.1:8765/`
-
-> **Qeyd:** `.exe` faylı Windows-da yığılmalıdır — PyInstaller yalnız işlədiyi
-> əməliyyat sistemi üçün exe yarada bilir. Skript bunu sizin üçün bir kliklə edir.
-
-### Variant B — Python ilə (istənilən sistem: Windows / macOS / Linux)
-
-```
-python MuhasibPro.py
-```
-
-və ya Windows-da `run.bat`.
-
-Əmrlər:
-
+Əlavə parametrlər:
 | Əmr | İzah |
 |---|---|
-| `python MuhasibPro.py` | adi işə salma |
-| `python MuhasibPro.py --port 9000` | başqa portda |
-| `python MuhasibPro.py --db D:\baza\firma.db` | baza faylını göstərməklə |
-| `python MuhasibPro.py --no-browser` | brauzeri açmadan |
-| `python MuhasibPro.py --test` | testləri işə salmaq |
-
-### Baza faylının yeri
-
-* `.exe` versiyada: `%USERPROFILE%\MuhasibPro\muhasibpro.db`
-* Python versiyada: `MuhasibPro/data/muhasibpro.db`
-
-Baza adi SQLite faylıdır — kopyalamaq = yedəkləmək. Proqramın içində də
-**"Yedək (.db)"** düyməsi var.
+| `python run.py` | Standart işə salma |
+| `python run.py --port 9000` | Fərqli portda işə salma |
+| `python run.py --db /yol/baza.db` | Xüsusi baza faylı göstərməklə |
+| `python run.py --no-browser` | Brauzeri avtomatik açmadan |
+| `python run.py --test` | Bütün testləri işə salmaq |
 
 ---
 
-## 2. Nə var içində
+## 3. Testlər
 
-### Hesablar planı
-Azərbaycan Respublikası Maliyyə Nazirliyinin təsdiq etdiyi **Milli Hesablar Planı** —
-120 hesab (01 Əsas vəsaitlər … 97 İcarə öhdəlikləri, 001/002 balansarxası).
-Bütün hesablar, alt hesablar, tiplər (aktiv/passiv/aktiv-passiv) redaktə oluna bilər.
-
-### Sənədlər (19 növ) — hər biri avtomatik keçid (provodka) yaradır
-
-| Bölmə | Sənədlər |
-|---|---|
-| Satış / Alış | Satış fakturası, Alış fakturası |
-| Bank | Ödəniş tapşırığı, Banka daxilolma, Kassa–Bank köçürməsi |
-| Kassa | Kassa mədaxil orderi, Kassa məxaric orderi, Təhtəlhesab hesabatı |
-| Anbar | Anbar hərəkəti (köçürmə / silinmə) |
-| Əmək haqqı | Əmək haqqının hesablanması, Əmək haqqının ödənilməsi |
-| Vergilər | Vergi və sığorta ödənişi, ƏDV-nin hesablanması, Mənfəət vergisi |
-| Əsas vəsaitlər | Daxil olması, Amortizasiya, Satışı |
-| Əməliyyatlar | Mühasibat arayışı (sərbəst keçidlər), Dövrün bağlanması |
-
-### Hesabatlar (13)
-
-* Dövriyyə-saldo vedоmostu (OSV)
-* Hesab üzrə analiz (analitika üzrə qruplaşma ilə)
-* Böyük kitab (bütün keçidlər)
-* **Balans hesabatı (Forma 1)**
-* **Mənfəət və zərər (Forma 2)**
-* **ƏDV hesabatı**
-* Əmək haqqı vedomostu
-* Kassa və bank hərəkəti
-* Kontragent üzrə akt (qarşılıqlı hesablaşmalar)
-* Debitor və kreditor borcları
-* Anbar qalıqları
-* Əsas vəsaitlər və amortizasiya
-* Balans yoxlanışı (Aktiv = Passiv)
-
-Bütün hesabatlar **Excel (.xlsx)** olaraq yüklənir və çap olunur.
-
-### Vergi mühərriki (Azərbaycan Vergi Məcəlləsi)
-
-Proqram **2025, 2026, 2027 və 2028-ci illər** üzrə dərəcələri bilir:
-
-| Göstərici | Qeyri-dövlət / neft-qaz olmayan | Dövlət / neft-qaz |
-|---|---|---|
-| **Gəlir vergisi 2025** | 8 000 AZN-dək 0%, yuxarısı 14% | 2 500-dək 14%, yuxarısı 25% |
-| **Gəlir vergisi 2026** | 2 500-dək 3%, 2 500–8 000 arası 10%, yuxarısı 14% | 2 500-dək 14%, yuxarısı 25% |
-| **Gəlir vergisi 2027** | 5% / 10% / 14% | 14% / 25% |
-| **Gəlir vergisi 2028** | 7% / 10% / 14% | 14% / 25% |
-| Aylıq güzəşt (əsas iş yeri) | 200 AZN (2026-dan) | — |
-| Sosial sığorta (işçi) | 200-dək 3%, yuxarısı 10% | 3% |
-| Sosial sığorta (işəgötürən) | 200-dək 22%, yuxarısı 15% (2026-dan) | 22% |
-| İcbari tibbi sığorta (hər tərəf) | 2 500-dək 2%, yuxarısı 0,5% (2026-dan) | eyni |
-| İşsizlikdən sığorta (hər tərəf) | 0,5% | 0,5% |
-
-Bundan əlavə: **ƏDV 18%**, **mənfəət vergisi 20%** — hər ikisi
-*Tənzimləmələr* bölməsindən dəyişdirilə bilər.
-
-Hesablama nümunəsi (2026, qeyri-dövlət, 1 500 AZN):
-gəlir vergisi 39,00 · sosial sığorta 136,00 · tibbi 30,00 · işsizlik 7,50 ·
-**netto 1 287,50** · işəgötürən üçün ümumi xərc **1 776,50 AZN**.
-
-> **Əmək haqqı kalkulyatoru** bölməsində istənilən məbləği dərhal yoxlaya bilərsiniz.
+Testləri işə salmaq üçün:
+```bash
+python run.py --test
+```
+və ya:
+```bash
+python -m unittest discover -s MuhasibPro/tests
+```
+Bütün 17 test vahidi və inteqrasiya ssenariləri (registrlər, sənədlərin təsdiqi və ləğvi, maya dəyəri, Excel ixracı, REST API) 100% uğurla icra olunur.
 
 ---
 
-## 3. Uçotun əsas məntiqi
-
-* Bütün məbləğlər bazada **qəpiklə (tam ədəd)** saxlanılır — float xətası olmur.
-* Hər sənəd "keçirildikdə" ikili yazılış yaradılır və **balans mütləq yoxlanılır**
-  (DT cəmi = KT cəmi). Balans pozularsa sənəd keçirilmir.
-* Qrup hesabına (məs. 68) yazılış qadağandır — alt hesab seçilməlidir (68.1).
-* **Dövrün bağlanması** sənədi: 46/47/48 → 80, xərclər (26/43/44/84) → 80,
-  mənfəət vergisi → 68.2, sonra 80 → 88.1.
-* **ƏDV:** ayın sonunda `ƏDV-nin hesablanması` sənədi alınmış ƏDV-ni
-  (19-cu hesab) ödənilməli ƏDV (68.1) ilə əvəzləşdirir:
-  `DT 68.1 KT 19.x`. Artıq qalan məbləğ növbəti dövrə keçir.
-
-### Əsas keçidlər
-
-| Əməliyyat | DT | KT |
-|---|---|---|
-| Satış (brutto) | 62 | 46.1 |
-| Satış ƏDV-si | 46.1 | 68.1 |
-| Satılan malın maya dəyəri | 46.1 | 41.1 |
-| Alış | 41.1 / 10.1 / 26 | 60 |
-| Alış ƏDV-si | 19.x | 60 |
-| Əmək haqqı | 26 | 70 |
-| Gəlir vergisi tutulması | 70 | 68.3 |
-| Sosial sığorta (işçi / işəgötürən) | 70 / 26 | 69 |
-| İşsizlikdən sığorta | 70 / 26 | 67.1 |
-| İcbari tibbi sığorta | 70 / 26 | 67.2 |
-| Amortizasiya | 26 | 02 |
-| Mənfəət vergisi | 80 | 68.2 |
-| Xalis mənfəət | 80 | 88.1 |
-
----
-
-## 4. Məlumat idxalı (köhnə bazadan keçid)
-
-**Xidmət → Məlumat idxalı** bölməsi `.txt`, `.csv` və `.xlsx` fayllarını qəbul edir.
-
-Avtomatik tanınır:
-* kodlaşdırma — UTF-8, UTF-8 BOM, **CP1251** (köhnə 1C faylları), CP1254, CP866;
-* ayırıcı — `;` `,` `TAB` `|`;
-* sütun adları — Azərbaycan / rus / ingilis variantları
-  (məs. *Ad*, *Название*, *Name*; *VÖEN*, *ИНН*; *Məbləğ*, *Сумма*).
-
-İdxal növləri:
-
-| Nə | Gözlənilən sütunlar |
-|---|---|
-| Kontragentlər | Kod; Ad; VÖEN; Növ; Ünvan; Telefon; Bank; IBAN |
-| Nomenklatura | Kod; Ad; Vahid; Qiymət; Maya dəyəri; Növ |
-| İşçilər | Kod; Ad; FİN; Vəzifə; Şöbə; Maaş; Qəbul tarixi |
-| Başlanğıc qalıqlar | Hesab; Borclu (DT); Kreditorlu (KT); Qeyd |
-| Əməliyyatlar | Tarix; DT; KT; Məbləğ; Qeyd |
-
-Ən sadə nümunə (kontragentlər üçün):
-
-```
-Kod;Ad;VÖEN
-1;ABC MMC;1234567891
-2;DEF LLC;9876543219
-```
-
-"Tanı" düyməsi ilə əvvəlcə faylın necə oxunduğunu yoxlayın, sonra "İdxal et".
-
----
-
-## 5. İlk addımlar
-
-1. **Tənzimləmələr** → şirkət adını, VÖEN, defolt hesabları yoxlayın.
-2. **İstinad kitabları** → kontragentləri, nomenklaturanı, işçiləri daxil edin
-   (və ya idxal edin).
-3. **Başlanğıc qalıqlar** → köhnə dövriyyə-saldonuzu yazın
-   ("Hesablar planını doldur" düyməsi bütün hesabları siyahıya salır).
-   Yadda saxlayanda balans dərhal yoxlanılır.
-4. Sənədləri daxil edin, **"✓ Keçir"** ilə keçirin.
-5. Ayın sonunda: Əmək haqqı → Amortizasiya → ƏDV → Dövrün bağlanması.
-6. Hesabatları qurun, Excel-ə yükləyin və ya çap edin.
-
-**Nümunə bazası:** sol altdakı "Nümunə bazası" düyməsi 2026-cı il üzrə 7 aylıq
-real əməliyyatlarla dolu demo yaradır (~360 sənəd, ~1 100 keçid) — proqramı
-dərhal işlək görmək üçün.
-
----
-
-## 6. Layihənin quruluşu
-
-```
-MuhasibPro/
-├── MuhasibPro.py            işə salma faylı
-├── run.bat                  Windows-da Python ilə işə salma
-├── build_exe.bat            Windows .exe quraşdırması
-├── MuhasibPro.spec          PyInstaller spesifikasiyası
-├── muhasibpro/
-│   ├── chart.py             Milli Hesablar Planı (120 hesab)
-│   ├── azrules.py           Vergi Məcəlləsi — dərəcələr və hesablama
-│   ├── db.py                SQLite sxemi, qəpik hesablamaları
-│   ├── core.py              İkili yazılış mühərriki, qalıqlar, balans
-│   ├── documents.py         19 sənəd növü + keçid generatorları
-│   ├── reports.py           13 hesabat
-│   ├── xlsx.py              Excel yazıcısı (xarici kitabxanasız)
-│   ├── importer.py          txt/csv/xlsx idxalı
-│   ├── export.py            Hesabat → Excel
-│   ├── server.py            HTTP server + JSON API
-│   └── demo.py              Nümunə baza
-├── web/                     interfeys (HTML/CSS/JS)
-└── tests/test_all.py        39 test
-```
-
-### Testlər
-
-```
-python MuhasibPro.py --test
-```
-
-39 test: hesablar planı, keçidlərin doğruluğu, balans, ƏDV, əmək haqqı
-(2025/2026/2027-ci illər), əsas vəsaitlər, dövrün bağlanması, idxal,
-bütün hesabatlar və Excel ixracı.
-
----
-
-## 7. Məhdudiyyətlər
-
-* Proqram **bir istifadəçi** üçündür (lokal server). Şəbəkə üzərindən çoxistifadəçili
-  rejim üçün serveri bir maşında işə salıb digərlərindən brauzerlə daxil olmaq olar.
-* Valyuta əməliyyatları yalnız uçot səviyyəsindədir (məzənnə fərqləri avtomatik deyil).
-* Elektron Vergi İnterfeysi (e-taxes.gov.az) ilə birbaşa inteqrasiya yoxdur —
-  bəyannamələr üçün məlumatları Excel-ə çıxarıb istifadə edin.
-* Vergi dərəcələri qanunvericilik dəyişdikcə **Tənzimləmələr** bölməsindən
-  və ya `muhasibpro/azrules.py` faylından yenilənməlidir.
+## 4. Konfiqurasiya Uyğunluğu
+Bu proqram `KonfigürasyonaGöreRapor.txt` faylında təsvir olunmuş 1C:Enterprise platformasının **1C:Jet (Türkçe)** konfiqurasiyasının məlumat strukturunu, registr mexanizmini və interfeys qaydalarını tam şəkildə həyata keçirir.

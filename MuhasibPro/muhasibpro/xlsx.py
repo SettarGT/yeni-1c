@@ -179,3 +179,7 @@ def save_bytes(sheets) -> bytes:
     _write(buf, sheets)
     return buf.getvalue()
 
+
+to_bytes = save_bytes
+
+
