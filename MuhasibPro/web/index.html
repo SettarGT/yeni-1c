@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1C:Jet (Türkçe / Azərbaycanca) — ERP & İdarəetmə Sistemi</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="app">
+        <!-- 1C TOP SYSTEM BAR -->
+        <header class="onec-header">
+            <div class="onec-logo">
+                <span class="onec-badge">1C</span>
+                <span class="onec-title">1C:Jet</span>
+                <span class="onec-version">v1.0.3.1 (Türkçe / AZ)</span>
+            </div>
+            <div class="onec-company-info">
+                <span class="comp-icon">🏢</span>
+                <span id="currentCompanyDisplay">Azəri Ticarət MMC</span>
+                <span class="sep">|</span>
+                <span class="user-icon">👤</span>
+                <span>Administrator</span>
+            </div>
+            <div class="onec-header-actions">
+                <button class="btn-tool" onclick="App.seedDemo()" title="Nümunə məlumatları yenidən yüklə">⚡ Demo Baza</button>
+            </div>
+        </header>
+
+        <!-- 1C SUBSYSTEM TABS -->
+        <nav class="onec-subsystems" id="subsystemsNav">
+            <button class="nav-tab active" data-subsystem="Dashboard">📊 İcmal (Dashboard)</button>
+            <button class="nav-tab" data-subsystem="Sales">💼 Satış (Sales)</button>
+            <button class="nav-tab" data-subsystem="Purchases">🛒 Alış (Purchases)</button>
+            <button class="nav-tab" data-subsystem="Warehouses">📦 Anbar (Warehouses)</button>
+            <button class="nav-tab" data-subsystem="CashManagement">💵 Kassa və Bank</button>
+            <button class="nav-tab" data-subsystem="Company">🏢 Şirkət</button>
+            <button class="nav-tab" data-subsystem="Reports">📈 Hesabatlar</button>
+            <button class="nav-tab" data-subsystem="Administration">⚙️ İnzibatçılıq</button>
+        </nav>
+
+        <!-- SUB-NAVIGATION / ACTION COMMAND BAR -->
+        <div class="onec-command-bar" id="subsystemCommandBar">
+            <!-- Dinamik doldurulur: Sənədlər, Soraqçalar, Hesabatlar düymələri -->
+        </div>
+
+        <!-- MAIN CONTENT WORKSPACE -->
+        <main class="onec-workspace" id="workspace">
+            <!-- Dinamik görünüş sahəsi: Dashboard, Jurnal, Hesabat və ya Soraqça -->
+        </main>
+    </div>
+
+    <!-- DOCUMENT EDITOR MODAL -->
+    <div class="onec-modal-backdrop" id="docModalBackdrop" style="display:none;">
+        <div class="onec-modal doc-modal">
+            <div class="modal-header">
+                <div class="modal-title" id="docModalTitle">Sənəd Redaktoru</div>
+                <button class="btn-close" onclick="App.closeDocModal()">&times;</button>
+            </div>
+            <div class="modal-toolbar" id="docModalToolbar">
+                <button class="btn btn-primary" id="btnPostAndClose">✔️ Təsdiq et və bağla</button>
+                <button class="btn btn-success" id="btnSaveDoc">💾 Yadda saxla</button>
+                <button class="btn btn-warning" id="btnUnpostDoc">⚪ Təsdiqi ləğv et</button>
+                <button class="btn btn-info" id="btnShowRecords">📋 Qeydlər (Movements)</button>
+                <button class="btn btn-secondary" id="btnPrintDoc">🖨️ Çap et</button>
+                <button class="btn btn-danger" onclick="App.closeDocModal()">Bağla</button>
+            </div>
+            <div class="modal-body" id="docModalBody">
+                <!-- Sənəd forması bura render edilir -->
+            </div>
+        </div>
+    </div>
+
+    <!-- REGISTER RECORDS MODAL (1C "ДВИЖЕНИЯ ДОКУМЕНТА") -->
+    <div class="onec-modal-backdrop" id="recordsModalBackdrop" style="display:none;">
+        <div class="onec-modal records-modal">
+            <div class="modal-header">
+                <div class="modal-title" id="recordsModalTitle">Sənədin Hərəkətləri (Движения документа)</div>
+                <button class="btn-close" onclick="App.closeRecordsModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="recordsModalBody">
+                <!-- Registr tabları və cədvəlləri -->
+            </div>
+        </div>
+    </div>
+
+    <!-- CATALOG ITEM MODAL -->
+    <div class="onec-modal-backdrop" id="catModalBackdrop" style="display:none;">
+        <div class="onec-modal cat-modal">
+            <div class="modal-header">
+                <div class="modal-title" id="catModalTitle">Soraqça Elementi</div>
+                <button class="btn-close" onclick="App.closeCatModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="catModalBody">
+                <!-- Soraqça formu -->
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-success" id="btnSaveCat">Yadda saxla</button>
+                <button class="btn btn-secondary" onclick="App.closeCatModal()">Bağla</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- IMPORT MODAL -->
+    <div class="onec-modal-backdrop" id="importModalBackdrop" style="display:none;">
+        <div class="onec-modal import-modal">
+            <div class="modal-header">
+                <div class="modal-title" id="importModalTitle">Məlumat İdxalı (CSV / TXT)</div>
+                <button class="btn-close" onclick="App.closeImportModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="importModalBody">
+                <p>Aşağıdakı sahəyə CSV/TXT formatında məlumatları yapışdırın (Sütunlar: Kod; Ad; Qiymət və ya VÖEN; Telefon):</p>
+                <textarea id="importText" rows="10" style="width:100%; font-family:monospace; padding:8px;" placeholder="000000010; Yeni Məhsul; 150.00&#10;000000011; İkinci Məhsul; 45.50"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" id="btnExecuteImport">İdxal et</button>
+                <button class="btn btn-secondary" onclick="App.closeImportModal()">Bağla</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
